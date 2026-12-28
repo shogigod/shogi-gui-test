@@ -1,2 +1,3 @@
 # shogi-gui-test
-[WIP] Shogi GUI app
+
+[WIP] Shogi GUI for Web, iOS, Android, macOS, Windows, and GNU/Linux
