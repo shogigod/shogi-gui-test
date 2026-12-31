@@ -1,7 +1,20 @@
-// Core shogi position and move generation for the GUI.
-// NOTE: full rules adjudication belongs to shogi-js-test; this is a
-// deliberately duplicated minimal subset so the GUI can accept input
-// before that library is consumable. Uchifuzume is not adjudicated here.
+// GUI vocabulary and display labels, backed by shogi-js-test.
+// Rules adjudication (legal moves incl. uchifuzume, check, applying
+// moves, initial position) comes from the library, pinned by git sha
+// in package.json. This file only converts between the GUI's square
+// indices / piece names and the library's squares / kinds, and keeps
+// the Japanese move-label formatting the library does not export.
+import {
+  applyMove as libApplyMove,
+  initialPosition as libInitialPosition,
+  isInCheck as libIsInCheck,
+  legalMoves,
+  squareIndex,
+  type BaseKind as LibBaseKind,
+  type Move as LibMove,
+  type PieceKind as LibPieceKind,
+  type Position as LibPosition,
+} from "shogi-js-test";
 
 export type Color = "sente" | "gote";
 export type BaseKind = "FU" | "KY" | "KE" | "GI" | "KI" | "KA" | "HI" | "OU";
@@ -24,246 +37,117 @@ export interface Move {
 }
 
 // Board geometry: index = y * 9 + x, x 0..8 is file 9..1, y 0..8 is rank 1..9.
+// This is the library's board order too, so indices pass through.
 export const idx = (x: number, y: number): number => y * 9 + x;
 const xy = (i: number): [number, number] => [i % 9, Math.floor(i / 9)];
-const opponent = (c: Color): Color => (c === "sente" ? "gote" : "sente");
-const forward = (c: Color): number => (c === "sente" ? -1 : 1);
 
-// Initial position setup.
-export function initialPosition(): Position {
-  const board: (Piece | null)[] = Array.from({ length: 81 }, () => null);
-  const back: BaseKind[] = ["KY", "KE", "GI", "KI", "OU", "KI", "GI", "KE", "KY"];
-  back.forEach((kind, x) => {
-    board[idx(x, 0)] = { kind, color: "gote", promoted: false };
-    board[idx(x, 8)] = { kind, color: "sente", promoted: false };
-    board[idx(x, 2)] = { kind: "FU", color: "gote", promoted: false };
-    board[idx(x, 6)] = { kind: "FU", color: "sente", promoted: false };
-  });
-  board[idx(1, 1)] = { kind: "HI", color: "gote", promoted: false };
-  board[idx(7, 1)] = { kind: "KA", color: "gote", promoted: false };
-  board[idx(1, 7)] = { kind: "KA", color: "sente", promoted: false };
-  board[idx(7, 7)] = { kind: "HI", color: "sente", promoted: false };
-  return { board, hands: { sente: {}, gote: {} }, turn: "sente" };
-}
-
-// Step offsets per piece, sente orientation; gote mirrors vertically.
-function steps(piece: Piece): [number, number][] {
-  const gold: [number, number][] = [
-    [-1, -1],
-    [0, -1],
-    [1, -1],
-    [-1, 0],
-    [1, 0],
-    [0, 1],
-  ];
-  let s: [number, number][];
-  if (piece.promoted && ["FU", "KY", "KE", "GI"].includes(piece.kind)) s = gold;
-  else
-    switch (piece.kind) {
-      case "FU":
-        s = [[0, -1]];
-        break;
-      case "KE":
-        s = [
-          [-1, -2],
-          [1, -2],
-        ];
-        break;
-      case "GI":
-        s = [
-          [-1, -1],
-          [0, -1],
-          [1, -1],
-          [-1, 1],
-          [1, 1],
-        ];
-        break;
-      case "KI":
-        s = gold;
-        break;
-      case "OU":
-        s = [
-          [-1, -1],
-          [0, -1],
-          [1, -1],
-          [-1, 0],
-          [1, 0],
-          [-1, 1],
-          [0, 1],
-          [1, 1],
-        ];
-        break;
-      case "KA":
-        s = piece.promoted
-          ? [
-              [0, -1],
-              [-1, 0],
-              [1, 0],
-              [0, 1],
-            ]
-          : [];
-        break;
-      case "HI":
-        s = piece.promoted
-          ? [
-              [-1, -1],
-              [1, -1],
-              [-1, 1],
-              [1, 1],
-            ]
-          : [];
-        break;
-      default:
-        s = [];
-    }
-  return piece.color === "sente" ? s : s.map(([dx, dy]) => [dx, -dy] as [number, number]);
-}
-
-// Sliding directions per piece.
-function slides(piece: Piece): [number, number][] {
-  if (piece.kind === "KY" && !piece.promoted) return [[0, forward(piece.color)]];
-  if (piece.kind === "KA")
-    return [
-      [-1, -1],
-      [1, -1],
-      [-1, 1],
-      [1, 1],
-    ];
-  if (piece.kind === "HI")
-    return [
-      [0, -1],
-      [-1, 0],
-      [1, 0],
-      [0, 1],
-    ];
-  return [];
-}
-
-const inZone = (color: Color, y: number): boolean => (color === "sente" ? y <= 2 : y >= 6);
-const promotable = (p: Piece): boolean => !p.promoted && p.kind !== "KI" && p.kind !== "OU";
-const deadRank = (kind: BaseKind, color: Color, y: number): boolean => {
-  const last = color === "sente" ? 0 : 8;
-  const second = color === "sente" ? 1 : 7;
-  if ((kind === "FU" || kind === "KY") && y === last) return true;
-  return kind === "KE" && (y === last || y === second);
+// GUI kind to library kind.
+const TO_LIB: Record<BaseKind, LibBaseKind> = {
+  FU: "P",
+  KY: "L",
+  KE: "N",
+  GI: "S",
+  KI: "G",
+  KA: "B",
+  HI: "R",
+  OU: "K",
 };
 
-// Pseudo-legal destinations of the piece on a square.
-function destinations(pos: Position, from: number): number[] {
-  const piece = pos.board[from];
-  if (!piece) return [];
-  const [x, y] = xy(from);
-  const out: number[] = [];
-  for (const [dx, dy] of steps(piece)) {
-    const nx = x + dx,
-      ny = y + dy;
-    if (nx < 0 || nx > 8 || ny < 0 || ny > 8) continue;
-    const t = pos.board[idx(nx, ny)];
-    if (!t || t.color !== piece.color) out.push(idx(nx, ny));
-  }
-  for (const [dx, dy] of slides(piece)) {
-    let nx = x + dx,
-      ny = y + dy;
-    while (nx >= 0 && nx <= 8 && ny >= 0 && ny <= 8) {
-      const t = pos.board[idx(nx, ny)];
-      if (!t) out.push(idx(nx, ny));
-      else {
-        if (t.color !== piece.color) out.push(idx(nx, ny));
-        break;
-      }
-      nx += dx;
-      ny += dy;
-    }
-  }
-  return out;
-}
+// Library kind (promoted or not) to GUI piece identity.
+const FROM_LIB: Record<LibPieceKind, { kind: BaseKind; promoted: boolean }> = {
+  P: { kind: "FU", promoted: false },
+  L: { kind: "KY", promoted: false },
+  N: { kind: "KE", promoted: false },
+  S: { kind: "GI", promoted: false },
+  G: { kind: "KI", promoted: false },
+  B: { kind: "KA", promoted: false },
+  R: { kind: "HI", promoted: false },
+  K: { kind: "OU", promoted: false },
+  "+P": { kind: "FU", promoted: true },
+  "+L": { kind: "KY", promoted: true },
+  "+N": { kind: "KE", promoted: true },
+  "+S": { kind: "GI", promoted: true },
+  "+B": { kind: "KA", promoted: true },
+  "+R": { kind: "HI", promoted: true },
+};
 
-// Whether a square is attacked by a color.
-function attacked(pos: Position, target: number, by: Color): boolean {
-  return pos.board.some((p, i) => p?.color === by && destinations(pos, i).includes(target));
-}
-
-// Apply a move, returning the next position.
-export function applyMove(pos: Position, move: Move): Position {
-  const board = pos.board.slice();
-  const hands: Record<Color, Hand> = {
-    sente: { ...pos.hands.sente },
-    gote: { ...pos.hands.gote },
+// Convert a GUI position to the library position.
+function toLib(pos: Position): LibPosition {
+  const hand = (h: Hand): LibPosition["hands"][Color] =>
+    Object.fromEntries(
+      Object.entries(h).map(([kind, count]) => [TO_LIB[kind as BaseKind], count]),
+    ) as LibPosition["hands"][Color];
+  return {
+    board: pos.board.map((p) =>
+      p
+        ? {
+            color: p.color,
+            kind: (p.promoted ? `+${TO_LIB[p.kind]}` : TO_LIB[p.kind]) as LibPieceKind,
+          }
+        : null,
+    ),
+    hands: { sente: hand(pos.hands.sente), gote: hand(pos.hands.gote) },
+    turn: pos.turn,
+    moveNumber: 1,
   };
-  const captured = board[move.to];
-  if (captured && captured.kind !== "OU") {
-    const hand = hands[pos.turn];
-    hand[captured.kind] = (hand[captured.kind] ?? 0) + 1;
-  }
-  if (move.from === null) {
-    const hand = hands[pos.turn];
-    const k = move.kind as Exclude<BaseKind, "OU">;
-    hand[k] = (hand[k] ?? 0) - 1;
-    if (hand[k] === 0) delete hand[k];
-    board[move.to] = { kind: move.kind, color: pos.turn, promoted: false };
-  } else {
-    const piece = board[move.from];
-    if (!piece) throw new Error("no piece on from square");
-    board[move.from] = null;
-    board[move.to] = { ...piece, promoted: piece.promoted || move.promote };
-  }
-  return { board, hands, turn: opponent(pos.turn) };
 }
 
-// Legal moves from one square, king safety included.
-export function movesFrom(pos: Position, from: number): Move[] {
-  const piece = pos.board[from];
-  if (!piece || piece.color !== pos.turn) return [];
-  const [, fy] = xy(from);
-  const moves: Move[] = [];
-  for (const to of destinations(pos, from)) {
-    const [, ty] = xy(to);
-    const canPromote = promotable(piece) && (inZone(piece.color, fy) || inZone(piece.color, ty));
-    const mustPromote = promotable(piece) && deadRank(piece.kind, piece.color, ty);
-    if (canPromote) moves.push({ from, to, kind: piece.kind, promote: true });
-    if (!mustPromote) moves.push({ from, to, kind: piece.kind, promote: false });
-  }
-  return moves.filter((m) => kingSafe(pos, m));
+// Convert a library position to the GUI position.
+export function fromLib(pos: LibPosition): Position {
+  const hand = (h: LibPosition["hands"][Color]): Hand =>
+    Object.fromEntries(
+      Object.entries(h).map(([kind, count]) => [FROM_LIB[kind as LibPieceKind].kind, count]),
+    ) as Hand;
+  return {
+    board: pos.board.map((p) => (p ? { color: p.color, ...FROM_LIB[p.kind] } : null)),
+    hands: { sente: hand(pos.hands.sente), gote: hand(pos.hands.gote) },
+    turn: pos.turn,
+  };
 }
 
-// Legal drops of one hand kind, nifu and dead ranks excluded.
-export function dropMoves(pos: Position, kind: Exclude<BaseKind, "OU">): Move[] {
-  if (!pos.hands[pos.turn][kind]) return [];
-  const moves: Move[] = [];
-  for (let to = 0; to < 81; to++) {
-    if (pos.board[to]) continue;
-    const [x, y] = xy(to);
-    if (deadRank(kind, pos.turn, y)) continue;
-    if (
-      kind === "FU" &&
-      pos.board.some(
-        (p, i) => p?.kind === "FU" && !p.promoted && p.color === pos.turn && xy(i)[0] === x,
-      )
-    )
-      continue;
-    moves.push({ from: null, to, kind, promote: false });
-  }
-  return moves.filter((m) => kingSafe(pos, m));
+// Convert a GUI move to the library move.
+function moveToLib(move: Move): LibMove {
+  const to = { file: 9 - (move.to % 9), rank: Math.floor(move.to / 9) + 1 };
+  if (move.from === null)
+    return { kind: "drop", piece: TO_LIB[move.kind] as Exclude<LibBaseKind, "K">, to };
+  return {
+    kind: "move",
+    from: { file: 9 - (move.from % 9), rank: Math.floor(move.from / 9) + 1 },
+    to,
+    promote: move.promote,
+  };
 }
 
-// Own king must not be in check after the move.
-function kingSafe(pos: Position, move: Move): boolean {
-  const next = applyMove(pos, move);
-  const king = next.board.findIndex((p) => p?.kind === "OU" && p.color === pos.turn);
-  return king >= 0 && !attacked(next, king, opponent(pos.turn));
+// Convert a library move to the GUI move, given the position before it.
+export function moveFromLib(pos: Position, move: LibMove): Move {
+  const to = squareIndex(move.to);
+  if (move.kind === "drop")
+    return { from: null, to, kind: FROM_LIB[move.piece].kind, promote: false };
+  const from = squareIndex(move.from);
+  return { from, to, kind: pos.board[from]?.kind ?? "FU", promote: move.promote };
 }
 
-// All legal moves of the side to move.
-export function allLegalMoves(pos: Position): Move[] {
-  const moves: Move[] = [];
-  pos.board.forEach((p, i) => {
-    if (p?.color === pos.turn) moves.push(...movesFrom(pos, i));
-  });
-  (Object.keys(pos.hands[pos.turn]) as Exclude<BaseKind, "OU">[]).forEach((k) =>
-    moves.push(...dropMoves(pos, k)),
-  );
-  return moves;
-}
+// Initial position from the library.
+export const initialPosition = (): Position => fromLib(libInitialPosition());
+
+// Apply a move through the library, returning the next position.
+export const applyMove = (pos: Position, move: Move): Position =>
+  fromLib(libApplyMove(toLib(pos), moveToLib(move)));
+
+// All legal moves of the side to move, from the library.
+export const allLegalMoves = (pos: Position): Move[] =>
+  legalMoves(toLib(pos)).map((move) => moveFromLib(pos, move));
+
+// Legal moves from one square.
+export const movesFrom = (pos: Position, from: number): Move[] =>
+  allLegalMoves(pos).filter((move) => move.from === from);
+
+// Legal drops of one hand kind.
+export const dropMoves = (pos: Position, kind: Exclude<BaseKind, "OU">): Move[] =>
+  allLegalMoves(pos).filter((move) => move.from === null && move.kind === kind);
+
+// Whether the given color's king is currently attacked.
+export const isInCheck = (pos: Position, color: Color): boolean => libIsInCheck(toLib(pos), color);
 
 // Kanji label for a piece.
 export const PIECE_LABEL: Record<BaseKind, string> = {
@@ -286,12 +170,6 @@ const PROMOTED_LABEL: Partial<Record<BaseKind, string>> = {
 };
 export const pieceLabel = (p: Piece): string =>
   p.promoted ? (PROMOTED_LABEL[p.kind] ?? PIECE_LABEL[p.kind]) : PIECE_LABEL[p.kind];
-
-// Whether the given color's king is currently attacked.
-export function isInCheck(pos: Position, color: Color): boolean {
-  const king = pos.board.findIndex((p) => p?.kind === "OU" && p.color === color);
-  return king >= 0 && attacked(pos, king, opponent(color));
-}
 
 // Canonical hand display order, strongest first.
 export const HAND_ORDER: Exclude<BaseKind, "OU">[] = ["HI", "KA", "KI", "GI", "KE", "KY", "FU"];
@@ -317,22 +195,26 @@ const originDigits = (square: number): string => {
 // Promotion choice from the same origin is not ambiguity.
 function hasBoardRival(pos: Position, move: Move): boolean {
   const promoted = move.from === null ? false : (pos.board[move.from]?.promoted ?? false);
-  return pos.board.some(
-    (piece, from) =>
-      from !== move.from &&
-      piece?.color === pos.turn &&
-      piece.kind === move.kind &&
-      piece.promoted === promoted &&
-      movesFrom(pos, from).some((other) => other.to === move.to),
+  return allLegalMoves(pos).some(
+    (other) =>
+      other.from !== null &&
+      other.from !== move.from &&
+      other.to === move.to &&
+      other.kind === move.kind &&
+      (pos.board[other.from]?.promoted ?? false) === promoted,
   );
 }
 
-// Whether promotion was available for this board move.
+// Whether promotion was available for this board move: the same move
+// exists in legal moves with promote=true while this one declines.
 function promotionAvailable(pos: Position, move: Move): boolean {
-  if (move.from === null) return false;
-  const piece = pos.board[move.from];
-  if (!piece || !promotable(piece)) return false;
-  return inZone(piece.color, xy(move.from)[1]) || inZone(piece.color, xy(move.to)[1]);
+  return (
+    move.from !== null &&
+    !move.promote &&
+    allLegalMoves(pos).some(
+      (other) => other.from === move.from && other.to === move.to && other.promote,
+    )
+  );
 }
 
 // Move label from the position before the move, Japanese kifu style.

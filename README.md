@@ -19,13 +19,13 @@ check and checkmate/no-legal-moves status, and reset. Move labels use
 Japanese kifu notation: 同 for a repeated destination, 打 only when a
 board piece could also reach the square, origin digits such as (68)
 on ambiguous board moves, and 成/不成 for the promotion choice.
-Move generation is a minimal duplicated
-subset; full rules adjudication belongs to
-[shogi-js-test](https://github.com/shogigod/shogi-js-test).
-Uchifuzume (pawn-drop mate) is not adjudicated here yet.
+Rules adjudication and KIF parsing come from
+[shogi-js-test](https://github.com/shogigod/shogi-js-test), pinned by
+commit sha as a git dependency. Pasted KIF text can be loaded and
+replayed with the same move list and navigation.
 
 Undefined yet: the desktop (macOS/Windows/GNU/Linux) React Native
-runtime choice, engine (USI) integration, kifu import/export,
+runtime choice, engine (USI) integration, kifu export,
 packaging per platform, and any time control (main time, byoyomi,
 increment) beyond elapsed thinking time.
 

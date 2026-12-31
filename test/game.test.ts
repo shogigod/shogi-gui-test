@@ -11,6 +11,7 @@ import {
   goToStart,
   jumpToMove,
   lastMove,
+  loadKif,
   playMove,
   redoMove,
   undoMove,
@@ -281,5 +282,36 @@ describe("checked king square", () => {
     const game = { positions: [mate], played: [], cursor: 0 };
     expect(gameStatus(game)).toBe("checkmate");
     expect(checkedKingSquare(game)).toBe(idx(8, 0));
+  });
+});
+
+// KIF paste loading: live.shogi.or.jp style headers and move times.
+describe("loadKif", () => {
+  const kif = [
+    "# --- Kifu for Windows Pro V7.50 棋譜ファイル ---",
+    "開始日時：2026/01/01 10:00",
+    "棋戦：テスト棋戦",
+    "持ち時間：3時間",
+    "手合割：平手",
+    "先手：先手",
+    "後手：後手",
+    "手数----指手---------消費時間--",
+    "   1 ７六歩(77)    ( 0:01/00:00:01)",
+    "   2 ３四歩(33)    ( 0:01/00:00:01)",
+    "   3 ２二角成(88)  ( 0:01/00:00:02)",
+    "   4 同　銀(31)    ( 0:01/00:00:02)",
+    "   5 投了",
+  ].join("\n");
+  it("loads as a replayable game from move 0", () => {
+    const game = loadKif(kif);
+    expect(game.cursor).toBe(0);
+    expect(game.played).toHaveLength(4);
+    expect(game.played[0].label).toBe("☗7六歩");
+    const end = goToEnd(game);
+    expect(currentPosition(end).hands.sente.KA).toBe(1);
+    expect(currentPosition(end).turn).toBe("sente");
+  });
+  it("rejects text that is not KIF", () => {
+    expect(() => loadKif("not a kifu")).toThrow();
   });
 });

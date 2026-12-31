@@ -1,11 +1,13 @@
 // Pure game state for the GUI: validated play, undo, and redo.
-// Rules adjudication still belongs to shogi-js-test; validation here
-// reuses the duplicated minimal legal-move subset in ./shogi.
+// Rules adjudication belongs to shogi-js-test, reached through ./shogi.
+import { parseKifGame } from "shogi-js-test";
 import {
   allLegalMoves,
   applyMove,
+  fromLib,
   initialPosition,
   isInCheck,
+  moveFromLib,
   moveLabel,
   type Move,
   type Position,
@@ -30,6 +32,31 @@ export type GameStatus = "playing" | "check" | "checkmate" | "no-legal-moves";
 // Fresh game at the initial position.
 export function createGame(): Game {
   return { positions: [initialPosition()], played: [], cursor: 0 };
+}
+
+// Load a KIF record (pasted text) as a replayable game at move 0.
+// Parsing is shogi-js-test's KIF processing; every move is applied
+// through the same validated path as hand input. Throws on bad KIF.
+export function loadKif(text: string): Game {
+  // Glue: live.shogi.or.jp writes 同　歩 with a fullwidth space after
+  // 同 and a numbered termination line, both of which the pinned
+  // library parser rejects; normalise them away before parsing.
+  const normalised = text
+    .replace(/同　/g, "同")
+    .replace(
+      /^\s*\d+\s+(投了|詰み|切れ負け|反則勝ち|反則負け|千日手|持将棋|入玉勝ち|不戦勝|不戦敗).*$/gm,
+      "",
+    );
+  const record = parseKifGame(normalised);
+  if (record.moves.length === 0) throw new Error("no moves in KIF");
+  let game: Game = { positions: [fromLib(record.initial)], played: [], cursor: 0 };
+  for (const libMove of record.moves) {
+    const move = moveFromLib(currentPosition(game), libMove);
+    const next = playMove(game, move);
+    if (!next) throw new Error(`illegal move in KIF: ${moveLabel(currentPosition(game), move)}`);
+    game = next;
+  }
+  return { ...game, cursor: 0 };
 }
 
 // Position at the cursor.

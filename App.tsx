@@ -1,6 +1,6 @@
 // Shogi board GUI: one React Native codebase for every platform.
 import React, { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { advanceClock, createClock, formatClock, startClock, type GameClock } from "./src/clock";
 import {
   checkedKingSquare,
@@ -11,6 +11,7 @@ import {
   goToStart,
   jumpToMove,
   lastMove,
+  loadKif,
   playMove,
   redoMove,
   undoMove,
@@ -49,6 +50,8 @@ export default function App(): React.JSX.Element {
   const [pending, setPending] = useState<Move[] | null>(null);
   const [orientation, setOrientation] = useState<Orientation>("sente");
   const [clock, setClock] = useState<GameClock>(() => createClock(Date.now()));
+  const [kifText, setKifText] = useState("");
+  const [kifError, setKifError] = useState<string | null>(null);
   const position = currentPosition(game);
   const status = gameStatus(game);
   const last = lastMove(game);
@@ -122,6 +125,19 @@ export default function App(): React.JSX.Element {
     setClock(createClock(Date.now()));
     setSelection(null);
     setPending(null);
+  };
+
+  // Load pasted KIF text as a replayable game from move 0.
+  const loadPastedKif = (): void => {
+    try {
+      setGame(loadKif(kifText));
+      setClock(createClock(Date.now()));
+      setSelection(null);
+      setPending(null);
+      setKifError(null);
+    } catch (error) {
+      setKifError(error instanceof Error ? error.message : String(error));
+    }
   };
 
   // Render one komadai (hand-piece stand) with that side's clock.
@@ -309,6 +325,20 @@ export default function App(): React.JSX.Element {
           <Text style={styles.buttonText}>Reset</Text>
         </Pressable>
       </View>
+      <View style={styles.kifRow}>
+        <TextInput
+          accessibilityLabel="Paste KIF"
+          multiline
+          value={kifText}
+          onChangeText={setKifText}
+          placeholder="Paste KIF"
+          style={styles.kifInput}
+        />
+        <Pressable accessibilityLabel="Load KIF" onPress={loadPastedKif} style={styles.button}>
+          <Text style={styles.buttonText}>Load KIF</Text>
+        </Pressable>
+      </View>
+      {kifError ? <Text style={styles.kifError}>{kifError}</Text> : null}
       <ScrollView style={styles.moveList}>
         <Pressable
           accessibilityLabel="Go to initial position"
@@ -394,6 +424,17 @@ const styles = StyleSheet.create({
   button: { paddingHorizontal: 16, paddingVertical: 8, backgroundColor: "#333", borderRadius: 6 },
   disabled: { opacity: 0.4 },
   buttonText: { color: "#fff", fontSize: 16 },
+  kifRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  kifInput: {
+    width: 260,
+    height: 44,
+    borderWidth: 1,
+    borderColor: "#8a6d3b",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    fontSize: 12,
+  },
+  kifError: { fontSize: 14, color: "#b71c1c" },
   moveList: { maxHeight: 120, minWidth: 160 },
   moveText: { fontSize: 14, paddingHorizontal: 6, paddingVertical: 2 },
   moveCurrent: { backgroundColor: "#ffd54f" },
