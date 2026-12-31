@@ -51,8 +51,10 @@ type Selection =
   | null;
 
 // Root component with board, komadai, clock, move input, and history.
-export default function App(): React.JSX.Element {
-  const [game, setGame] = useState<Game>(createGame);
+// An external viewer may inject a loaded record as initialGame and
+// remount with a new key to show another record.
+export default function App({ initialGame }: { initialGame?: Game } = {}): React.JSX.Element {
+  const [game, setGame] = useState<Game>(() => initialGame ?? createGame());
   const [selection, setSelection] = useState<Selection>(null);
   const [pending, setPending] = useState<Move[] | null>(null);
   const [orientation, setOrientation] = useState<Orientation>("sente");

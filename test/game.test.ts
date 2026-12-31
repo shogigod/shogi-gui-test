@@ -2,6 +2,7 @@
 // Expectations come from the rules of shogi, not implementation output.
 import { describe, expect, it } from "vitest";
 import * as fc from "fast-check";
+import { parseKi2Game } from "shogi-js-test";
 import {
   checkedKingSquare,
   createGame,
@@ -12,6 +13,7 @@ import {
   jumpToMove,
   lastMove,
   loadKif,
+  loadRecord,
   playMove,
   redoMove,
   undoMove,
@@ -313,5 +315,20 @@ describe("loadKif", () => {
   });
   it("rejects text that is not KIF", () => {
     expect(() => loadKif("not a kifu")).toThrow();
+  });
+});
+
+// External record loading: a KI2 record parsed by shogi-js-test
+// becomes a replayable game at move 0 through loadRecord.
+describe("loadRecord", () => {
+  it("loads a parsed KI2 record from move 0", () => {
+    const game = loadRecord(parseKi2Game("▲７六歩 △３四歩 ▲２二角成 △同銀"));
+    expect(game.cursor).toBe(0);
+    expect(game.played).toHaveLength(4);
+    expect(game.played[0].label).toBe("☗7六歩");
+    expect(currentPosition(goToEnd(game)).hands.sente.KA).toBe(1);
+  });
+  it("rejects a record with no moves", () => {
+    expect(() => loadRecord(parseKi2Game(""))).toThrow();
   });
 });

@@ -1,6 +1,6 @@
 // Pure game state for the GUI: validated play, undo, and redo.
 // Rules adjudication belongs to shogi-js-test, reached through ./shogi.
-import { parseKifGame } from "shogi-js-test";
+import { parseKifGame, type Game as LibGame } from "shogi-js-test";
 import {
   allLegalMoves,
   applyMove,
@@ -47,13 +47,21 @@ export function loadKif(text: string): Game {
       /^\s*\d+\s+(投了|詰み|切れ負け|反則勝ち|反則負け|千日手|持将棋|入玉勝ち|不戦勝|不戦敗).*$/gm,
       "",
     );
-  const record = parseKifGame(normalised);
-  if (record.moves.length === 0) throw new Error("no moves in KIF");
+  return loadRecord(parseKifGame(normalised));
+}
+
+// Load a parsed library record as a replayable game at move 0.
+// Every move is applied through the same validated path as hand
+// input, so an illegal record throws instead of displaying.
+// External viewers parse KI2/KIF with shogi-js-test and hand the
+// record here; the board and replay UI stay in this package.
+export function loadRecord(record: LibGame): Game {
+  if (record.moves.length === 0) throw new Error("no moves in record");
   let game: Game = { positions: [fromLib(record.initial)], played: [], cursor: 0 };
   for (const libMove of record.moves) {
     const move = moveFromLib(currentPosition(game), libMove);
     const next = playMove(game, move);
-    if (!next) throw new Error(`illegal move in KIF: ${moveLabel(currentPosition(game), move)}`);
+    if (!next) throw new Error(`illegal move in record: ${moveLabel(currentPosition(game), move)}`);
     game = next;
   }
   return { ...game, cursor: 0 };

@@ -4,13 +4,10 @@
     "App.tsx",
     "web/main.tsx",
     "vite.config.ts",
-    "test/**/*.ts"
-  ],
-  "project": [
-    "src/**/*.ts",
     "test/**/*.ts",
-    "web/**/*.tsx"
+    "src/index.tsx"
   ],
+  "project": ["src/**/*.ts", "test/**/*.ts", "web/**/*.tsx", "src/**/*.tsx"],
   "ignoreDependencies": [
     "react-dom",
     "react-native-web",
