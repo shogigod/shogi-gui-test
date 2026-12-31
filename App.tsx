@@ -1,7 +1,7 @@
 // Shogi board GUI: one React Native codebase for every platform.
 import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { advanceClock, createClock, formatClock, type GameClock } from "./src/clock";
+import { advanceClock, createClock, formatClock, startClock, type GameClock } from "./src/clock";
 import {
   checkedKingSquare,
   createGame,
@@ -76,11 +76,15 @@ export default function App(): React.JSX.Element {
       : dropMoves(position, selection.kind);
   }, [position, selection, over]);
 
-  // Commit a chosen move through validated game state.
+  // Commit a chosen move through validated game state. The clock
+  // starts at the first move; before that nobody is charged.
   const commit = (move: Move): void => {
-    settleClock();
     const next = playMove(game, move);
-    if (next) setGame(next);
+    if (next) {
+      if (game.cursor === 0) setClock((c) => startClock(c, Date.now()));
+      else settleClock();
+      setGame(next);
+    }
     setSelection(null);
     setPending(null);
   };
@@ -94,9 +98,13 @@ export default function App(): React.JSX.Element {
     setSelection(piece?.color === position.turn && !over ? { type: "square", square } : null);
   };
 
-  // Clear transient input state after history navigation.
+  // Clear transient input state after history navigation. Back
+  // before the first move the clock returns to unstarted at zero;
+  // forward past the first move it starts again.
   const navigate = (next: Game): void => {
-    settleClock();
+    if (next.cursor === 0) setClock(createClock(Date.now()));
+    else if (game.cursor === 0) setClock((c) => startClock(c, Date.now()));
+    else settleClock();
     setGame(next);
     setSelection(null);
     setPending(null);
@@ -114,7 +122,7 @@ export default function App(): React.JSX.Element {
   const komadai = (color: Color): React.JSX.Element => {
     const kinds = HAND_ORDER.filter((kind) => position.hands[color][kind]);
     const surplus = handSurplus(position, color);
-    const active = position.turn === color && !over;
+    const active = clock.started && position.turn === color && !over;
     return (
       <View style={[styles.komadai, active ? styles.komadaiActive : null]}>
         <Text style={styles.handLabel}>{color === "sente" ? "☗" : "☖"}</Text>
