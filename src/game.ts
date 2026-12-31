@@ -58,6 +58,19 @@ export const undoMove = (game: Game): Game =>
 export const redoMove = (game: Game): Game =>
   game.cursor >= game.played.length ? game : { ...game, cursor: game.cursor + 1 };
 
+// Jump to any cursor in the played line, clamped to its ends.
+// The redo branch stays intact; only playing a new move truncates it.
+export function jumpToMove(game: Game, cursor: number): Game {
+  const clamped = Math.min(game.played.length, Math.max(0, Math.trunc(cursor)));
+  return clamped === game.cursor ? game : { ...game, cursor: clamped };
+}
+
+// Jump to the initial position, keeping the whole played line.
+export const goToStart = (game: Game): Game => jumpToMove(game, 0);
+
+// Jump to the latest played position.
+export const goToEnd = (game: Game): Game => jumpToMove(game, game.played.length);
+
 // Status of the side to move at the cursor.
 export function gameStatus(game: Game): GameStatus {
   const position = currentPosition(game);
@@ -70,3 +83,12 @@ export function gameStatus(game: Game): GameStatus {
 // Last played move at the cursor, for board highlighting.
 export const lastMove = (game: Game): Move | null =>
   game.cursor === 0 ? null : game.played[game.cursor - 1].move;
+
+// King square of the side to move while in check, else null.
+// Checkmate included: the mated king stays highlighted.
+export function checkedKingSquare(game: Game): number | null {
+  const position = currentPosition(game);
+  if (!isInCheck(position, position.turn)) return null;
+  const king = position.board.findIndex((p) => p?.kind === "OU" && p.color === position.turn);
+  return king >= 0 ? king : null;
+}

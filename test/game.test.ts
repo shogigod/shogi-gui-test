@@ -1,10 +1,15 @@
 // Formal tests for game state, check detection, and move labels.
 // Expectations come from the rules of shogi, not implementation output.
 import { describe, expect, it } from "vitest";
+import * as fc from "fast-check";
 import {
+  checkedKingSquare,
   createGame,
   currentPosition,
   gameStatus,
+  goToEnd,
+  goToStart,
+  jumpToMove,
   lastMove,
   playMove,
   redoMove,
@@ -108,5 +113,81 @@ describe("labels and hand order", () => {
   });
   it("hand order is strongest first without the king", () => {
     expect(HAND_ORDER).toEqual(["HI", "KA", "KI", "GI", "KE", "KY", "FU"]);
+  });
+});
+
+describe("jump navigation", () => {
+  // Two opening pawn moves: sente 7六歩, gote 3四歩.
+  const twoMoves = () => {
+    const first = playMove(createGame(), {
+      from: idx(2, 6),
+      to: idx(2, 5),
+      kind: "FU",
+      promote: false,
+    })!;
+    return playMove(first, { from: idx(6, 2), to: idx(6, 3), kind: "FU", promote: false })!;
+  };
+  it("jump to a move number shows that position and keeps the line", () => {
+    const game = twoMoves();
+    const atFirst = jumpToMove(game, 1);
+    expect(atFirst.cursor).toBe(1);
+    expect(currentPosition(atFirst).turn).toBe("gote");
+    expect(lastMove(atFirst)?.to).toBe(idx(2, 5));
+    // The redo branch survives a jump: redo and go-to-end still work.
+    expect(currentPosition(redoMove(atFirst))).toBe(currentPosition(game));
+    expect(goToEnd(atFirst).cursor).toBe(2);
+    expect(goToStart(game).cursor).toBe(0);
+    expect(lastMove(goToStart(game))).toBeNull();
+    expect(currentPosition(goToStart(game)).turn).toBe("sente");
+  });
+  it("jump clamps outside the played line", () => {
+    const game = twoMoves();
+    expect(jumpToMove(game, -5).cursor).toBe(0);
+    expect(jumpToMove(game, 99).cursor).toBe(2);
+    expect(jumpToMove(game, 2)).toBe(game);
+  });
+  it("any jump target lands inside the line at the clamped cursor", () => {
+    const game = twoMoves();
+    fc.assert(
+      fc.property(fc.integer({ min: -100, max: 100 }), (target) => {
+        const jumped = jumpToMove(game, target);
+        expect(jumped.cursor).toBe(Math.min(2, Math.max(0, target)));
+        expect(jumped.played).toBe(game.played);
+        expect(currentPosition(jumped)).toBe(game.positions[jumped.cursor]);
+      }),
+    );
+  });
+  it("playing from a jumped-back position truncates the old line", () => {
+    const branched = playMove(jumpToMove(twoMoves(), 1), {
+      from: idx(7, 2),
+      to: idx(7, 3),
+      kind: "FU",
+      promote: false,
+    })!;
+    expect(branched.played.map((p) => p.label)).toEqual(["☗7六歩", "☖2四歩"]);
+  });
+});
+
+describe("checked king square", () => {
+  it("is null when the side to move is not in check", () => {
+    expect(checkedKingSquare(createGame())).toBeNull();
+  });
+  it("names the attacked king square in check and in checkmate", () => {
+    // Rook on the gote king file: check, king still has escapes.
+    const pos = bare("gote");
+    pos.board[idx(4, 0)] = { kind: "OU", color: "gote", promoted: false };
+    pos.board[idx(4, 8)] = { kind: "OU", color: "sente", promoted: false };
+    pos.board[idx(4, 4)] = { kind: "HI", color: "sente", promoted: false };
+    expect(checkedKingSquare({ positions: [pos], played: [], cursor: 0 })).toBe(idx(4, 0));
+    // Corner mate from the status tests: the mated king stays named.
+    const mate = bare("gote");
+    mate.board[idx(8, 0)] = { kind: "OU", color: "gote", promoted: false };
+    mate.board[idx(4, 8)] = { kind: "OU", color: "sente", promoted: false };
+    mate.board[idx(7, 1)] = { kind: "KI", color: "sente", promoted: false };
+    mate.board[idx(8, 8)] = { kind: "HI", color: "sente", promoted: false };
+    mate.board[idx(7, 2)] = { kind: "FU", color: "sente", promoted: false };
+    const game = { positions: [mate], played: [], cursor: 0 };
+    expect(gameStatus(game)).toBe("checkmate");
+    expect(checkedKingSquare(game)).toBe(idx(8, 0));
   });
 });

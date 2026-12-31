@@ -1,6 +1,6 @@
 // Board orientation for display: sente viewpoint or gote viewpoint.
 // Pure mapping only; position and move logic stay in ./shogi.
-import type { Color } from "./shogi";
+import { HAND_ORDER, type BaseKind, type Color, type Position } from "./shogi";
 
 // Side whose pieces stand upright at the bottom of the screen.
 export type Orientation = Color;
@@ -32,3 +32,33 @@ export const farColor = (orientation: Orientation): Color =>
 // Whether a piece is drawn rotated 180 degrees in this viewpoint.
 export const pieceUpsideDown = (pieceColor: Color, orientation: Orientation): boolean =>
   pieceColor !== orientation;
+
+// Hand-count difference for one kind, sente count minus gote count.
+export interface HandDifference {
+  kind: Exclude<BaseKind, "OU">;
+  sente: number;
+  gote: number;
+  diff: number;
+}
+
+// Nonzero hand differences in canonical hand order.
+// Equal counts cancel out and kinds neither side holds are omitted.
+export function handDifferences(position: Position): HandDifference[] {
+  return HAND_ORDER.flatMap((kind) => {
+    const sente = position.hands.sente[kind] ?? 0;
+    const gote = position.hands.gote[kind] ?? 0;
+    return sente === gote ? [] : [{ kind, sente, gote, diff: sente - gote }];
+  });
+}
+
+// Kinds one side holds more of than the opponent, with the surplus.
+// This is what each komadai shows as its hand difference.
+export function handSurplus(
+  position: Position,
+  color: Color,
+): { kind: Exclude<BaseKind, "OU">; count: number }[] {
+  return handDifferences(position).flatMap(({ kind, diff }) => {
+    const count = color === "sente" ? diff : -diff;
+    return count > 0 ? [{ kind, count }] : [];
+  });
+}

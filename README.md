@@ -7,10 +7,13 @@ for Web, iOS, Android, macOS, Windows, and GNU/Linux.
 
 Current state: board display with file and rank coordinates, board
 flip between sente and gote viewpoints, komadai (hand-piece stands)
-with hand pieces in canonical order, an elapsed thinking-time clock
+with hand pieces in canonical order and each side's hand surplus
+over the opponent, an elapsed thinking-time clock
 per side, legal-move input with promotion choice, validated play
-with undo/redo, move list, last-move highlighting, check and
-checkmate/no-legal-moves status, and reset. Move generation is a
+with undo/redo, a clickable move list that jumps to any played
+position (plus go-to-start and go-to-end), last-move highlighting,
+the checked king's square highlighted in check and checkmate,
+check and checkmate/no-legal-moves status, and reset. Move generation is a
 minimal duplicated
 subset; full rules adjudication belongs to
 [shogi-js-test](https://github.com/shogigod/shogi-js-test).

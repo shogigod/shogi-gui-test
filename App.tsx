@@ -3,9 +3,13 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { advanceClock, createClock, formatClock, type GameClock } from "./src/clock";
 import {
+  checkedKingSquare,
   createGame,
   currentPosition,
   gameStatus,
+  goToEnd,
+  goToStart,
+  jumpToMove,
   lastMove,
   playMove,
   redoMove,
@@ -28,6 +32,7 @@ import {
   displayRanks,
   displaySquares,
   farColor,
+  handSurplus,
   pieceUpsideDown,
   type Orientation,
 } from "./src/view";
@@ -47,6 +52,7 @@ export default function App(): React.JSX.Element {
   const position = currentPosition(game);
   const status = gameStatus(game);
   const last = lastMove(game);
+  const checkedKing = checkedKingSquare(game);
   const over = status === "checkmate" || status === "no-legal-moves";
 
   // Tick the elapsed clock for the side to move; stop at game end.
@@ -107,6 +113,7 @@ export default function App(): React.JSX.Element {
   // Render one komadai (hand-piece stand) with that side's clock.
   const komadai = (color: Color): React.JSX.Element => {
     const kinds = HAND_ORDER.filter((kind) => position.hands[color][kind]);
+    const surplus = handSurplus(position, color);
     const active = position.turn === color && !over;
     return (
       <View style={[styles.komadai, active ? styles.komadaiActive : null]}>
@@ -115,6 +122,19 @@ export default function App(): React.JSX.Element {
           {formatClock(color === "sente" ? clock.senteMs : clock.goteMs)}
         </Text>
         {kinds.length === 0 ? <Text style={styles.noHand}>持ち駒なし</Text> : null}
+        {surplus.length > 0 ? (
+          <Text
+            style={styles.handDiff}
+            accessibilityLabel={`${color} hand surplus ${surplus
+              .map(({ kind, count }) => `${PIECE_LABEL[kind]} ${count}`)
+              .join(", ")}`}
+          >
+            差分{" "}
+            {surplus
+              .map(({ kind, count }) => `+${PIECE_LABEL[kind]}${count > 1 ? count : ""}`)
+              .join(" ")}
+          </Text>
+        ) : null}
         {kinds.map((kind) => {
           const count = position.hands[color][kind] ?? 0;
           return (
@@ -153,7 +173,7 @@ export default function App(): React.JSX.Element {
     <View style={styles.root}>
       <Text style={styles.title}>Shogi</Text>
       <Text style={styles.status}>
-        {statusText} · {game.cursor} moves
+        {statusText} · {game.cursor}/{game.played.length} moves
       </Text>
       {komadai(farColor(orientation))}
       <View style={styles.coordRow}>
@@ -175,6 +195,7 @@ export default function App(): React.JSX.Element {
                 style={[
                   styles.square,
                   last && (last.to === square || last.from === square) ? styles.lastMove : null,
+                  checkedKing === square ? styles.checkedKing : null,
                   selection?.type === "square" && selection.square === square
                     ? styles.selected
                     : null,
@@ -222,6 +243,14 @@ export default function App(): React.JSX.Element {
       <View style={styles.choiceRow}>
         <Pressable
           disabled={game.cursor === 0}
+          accessibilityLabel="Go to start"
+          onPress={() => navigate(goToStart(game))}
+          style={[styles.button, game.cursor === 0 ? styles.disabled : null]}
+        >
+          <Text style={styles.buttonText}>|&lt;</Text>
+        </Pressable>
+        <Pressable
+          disabled={game.cursor === 0}
           onPress={() => navigate(undoMove(game))}
           style={[styles.button, game.cursor === 0 ? styles.disabled : null]}
         >
@@ -235,6 +264,14 @@ export default function App(): React.JSX.Element {
           <Text style={styles.buttonText}>Redo</Text>
         </Pressable>
         <Pressable
+          disabled={game.cursor >= game.played.length}
+          accessibilityLabel="Go to end"
+          onPress={() => navigate(goToEnd(game))}
+          style={[styles.button, game.cursor >= game.played.length ? styles.disabled : null]}
+        >
+          <Text style={styles.buttonText}>&gt;|</Text>
+        </Pressable>
+        <Pressable
           accessibilityLabel="Flip board"
           onPress={() => setOrientation(farColor(orientation))}
           style={styles.button}
@@ -246,10 +283,24 @@ export default function App(): React.JSX.Element {
         </Pressable>
       </View>
       <ScrollView style={styles.moveList}>
-        {game.played.slice(0, game.cursor).map((played, i) => (
-          <Text key={i} style={styles.moveText}>
-            {i + 1}. {played.label}
-          </Text>
+        <Pressable
+          accessibilityLabel="Go to initial position"
+          onPress={() => navigate(jumpToMove(game, 0))}
+          style={game.cursor === 0 ? styles.moveCurrent : null}
+        >
+          <Text style={styles.moveText}>0. 開始局面</Text>
+        </Pressable>
+        {game.played.map((played, i) => (
+          <Pressable
+            key={i}
+            accessibilityLabel={`Go to move ${i + 1} ${played.label}`}
+            onPress={() => navigate(jumpToMove(game, i + 1))}
+            style={game.cursor === i + 1 ? styles.moveCurrent : null}
+          >
+            <Text style={[styles.moveText, i + 1 > game.cursor ? styles.moveFuture : null]}>
+              {i + 1}. {played.label}
+            </Text>
+          </Pressable>
         ))}
       </ScrollView>
     </View>
@@ -287,6 +338,7 @@ const styles = StyleSheet.create({
     borderColor: "#8a6d3b",
   },
   selected: { backgroundColor: "#ffd54f" },
+  checkedKing: { backgroundColor: "#ef9a9a", borderWidth: 2, borderColor: "#b71c1c" },
   target: { backgroundColor: "#a5d6a7" },
   lastMove: { backgroundColor: "#ffe082" },
   pieceText: { fontSize: 20 },
@@ -309,11 +361,14 @@ const styles = StyleSheet.create({
   clock: { fontSize: 16, fontVariant: ["tabular-nums"] },
   clockActive: { fontWeight: "bold" },
   noHand: { fontSize: 14, color: "#666" },
+  handDiff: { fontSize: 14, color: "#2e7d32", fontWeight: "bold" },
   handPiece: { paddingHorizontal: 8, paddingVertical: 4, borderWidth: 1, borderColor: "#8a6d3b" },
   choiceRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   button: { paddingHorizontal: 16, paddingVertical: 8, backgroundColor: "#333", borderRadius: 6 },
   disabled: { opacity: 0.4 },
   buttonText: { color: "#fff", fontSize: 16 },
   moveList: { maxHeight: 120, minWidth: 160 },
-  moveText: { fontSize: 14 },
+  moveText: { fontSize: 14, paddingHorizontal: 6, paddingVertical: 2 },
+  moveCurrent: { backgroundColor: "#ffd54f" },
+  moveFuture: { color: "#999" },
 });
