@@ -192,26 +192,80 @@ export function squareName(square: number): string {
   return `${9 - x}${RANK_KANJI[y]}`;
 }
 
-// Origin square as two digits, file then rank, e.g. 77 for file 7 rank 7.
-const originDigits = (square: number): string => {
-  const [x, y] = xy(square);
-  return `${9 - x}${y + 1}`;
-};
-
-// Whether another board piece of the same identity can also legally
-// reach the same square. A possible drop never makes a board move
-// ambiguous: unmarked means the board piece moved, 打 marks the drop.
-// Promotion choice from the same origin is not ambiguity.
-function hasBoardRival(pos: Position, move: Move): boolean {
+// Board origins of the same piece identity that can legally reach
+// the move's destination, the move's own origin included. A possible
+// drop never makes a board move ambiguous: unmarked means the board
+// piece moved, 打 marks the drop. Promotion choice from the same
+// origin is not ambiguity, so origins are deduplicated.
+function rivalOrigins(pos: Position, move: Move): number[] {
   const promoted = move.from === null ? false : (pos.board[move.from]?.promoted ?? false);
-  return allLegalMoves(pos).some(
-    (other) =>
+  const origins = new Set<number>();
+  for (const other of allLegalMoves(pos)) {
+    if (
       other.from !== null &&
-      other.from !== move.from &&
       other.to === move.to &&
       other.kind === move.kind &&
-      (pos.board[other.from]?.promoted ?? false) === promoted,
-  );
+      (pos.board[other.from]?.promoted ?? false) === promoted
+    ) {
+      origins.add(other.from);
+    }
+  }
+  return [...origins];
+}
+
+// Movement action of one candidate origin, Japan Shogi Association
+// style: 上 forward, 寄 sideways, 引 backward, from the mover's side.
+function moveAction(pos: Position, from: number, to: number): string {
+  const dy = xy(to)[1] - xy(from)[1];
+  if (dy === 0) return "寄";
+  const forward = pos.turn === "sente" ? dy < 0 : dy > 0;
+  return forward ? "上" : "引";
+}
+
+// Relative position of one candidate origin among its rivals: 左 or
+// 右 from the mover's side, 直 for a gold/silver-like piece moving
+// straight forward (never for dragon or horse). A straight origin
+// of any other piece ranks against its rivals: rightmost reads 右,
+// leftmost reads 左.
+function relativePosition(pos: Position, move: Move, from: number, origins: number[]): string {
+  const file = 9 - xy(from)[0];
+  const destFile = 9 - xy(move.to)[0];
+  // Left from the mover's seat: larger file for sente, smaller for gote.
+  const leftward = pos.turn === "sente" ? file > destFile : file < destFile;
+  if (file !== destFile) return leftward ? "左" : "右";
+  const piece = pos.board[from];
+  const goldSilverLike =
+    piece !== null &&
+    piece !== undefined &&
+    (piece.kind === "KI" ||
+      piece.kind === "GI" ||
+      (piece.promoted && piece.kind !== "KA" && piece.kind !== "HI"));
+  if (goldSilverLike && moveAction(pos, from, move.to) === "上") return "直";
+  // A gold-like piece straight behind the destination only ever
+  // reads 引, which its action already decides; it is not 直 and
+  // must not collide with a straight-forward rival's 直.
+  if (goldSilverLike) return "";
+  const rivalFiles = origins.filter((origin) => origin !== from).map((o) => 9 - xy(o)[0]);
+  const rivalLeft = rivalFiles.some((f) => (pos.turn === "sente" ? f > file : f < file));
+  const rivalRight = rivalFiles.some((f) => (pos.turn === "sente" ? f < file : f > file));
+  if (rivalLeft && !rivalRight) return "右";
+  if (rivalRight && !rivalLeft) return "左";
+  return "直";
+}
+
+// Disambiguation suffix for an ambiguous board move, following the
+// Association's notation rules: a unique action stands alone
+// (上・寄・引); otherwise a unique relative position stands alone
+// (左・右・直); otherwise both are written, position first (左上).
+function disambiguation(pos: Position, move: Move, origins: number[]): string {
+  if (move.from === null || origins.length < 2) return "";
+  const actions = origins.map((from) => moveAction(pos, from, move.to));
+  const action = moveAction(pos, move.from, move.to);
+  if (actions.filter((a) => a === action).length === 1) return action;
+  const positions = origins.map((from) => relativePosition(pos, move, from, origins));
+  const position = relativePosition(pos, move, move.from, origins);
+  if (positions.filter((p) => p === position).length === 1) return position;
+  return `${position}${action}`;
 }
 
 // Whether promotion was available for this board move: the same move
@@ -228,9 +282,10 @@ function promotionAvailable(pos: Position, move: Move): boolean {
 
 // Move label from the position before the move, Japanese kifu style.
 // Same destination as the previous move reads 同 instead of coordinates.
-// 打 marks a drop only when a board piece could also reach the square;
-// an ambiguous board move carries its origin digits, e.g. ☗5八金(68).
-// Declining an available promotion reads 不成.
+// 打 marks a drop only when a board piece could also reach the square.
+// An ambiguous board move carries the Association disambiguation
+// (上・寄・引・左・右・直), e.g. ☗5八金左. Declining an available
+// promotion reads 不成. Suffix order: position, action, 成/不成/打.
 export function moveLabel(pos: Position, move: Move, previousTo: number | null = null): string {
   const mark = pos.turn === "sente" ? "☗" : "☖";
   const destination = previousTo === move.to ? "同" : squareName(move.to);
@@ -238,9 +293,8 @@ export function moveLabel(pos: Position, move: Move, previousTo: number | null =
     move.from === null
       ? PIECE_LABEL[move.kind]
       : pieceLabel(pos.board[move.from] ?? { kind: move.kind, color: pos.turn, promoted: false });
-  const rival = hasBoardRival(pos, move);
-  const dropMark = move.from === null && rival ? "打" : "";
+  const origins = rivalOrigins(pos, move);
+  const dropMark = move.from === null && origins.length > 0 ? "打" : "";
   const promotion = move.promote ? "成" : promotionAvailable(pos, move) ? "不成" : "";
-  const origin = move.from !== null && rival ? `(${originDigits(move.from)})` : "";
-  return `${mark}${destination}${piece}${dropMark}${promotion}${origin}`;
+  return `${mark}${destination}${piece}${disambiguation(pos, move, origins)}${promotion}${dropMark}`;
 }

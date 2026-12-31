@@ -145,7 +145,7 @@ describe("labels and hand order", () => {
     play(idx(6, 0), idx(7, 1), "GI");
     expect(game.played.map((p) => p.label)).toEqual(["☗7六歩", "☖3四歩", "☗2二角成", "☖同銀"]);
   });
-  it("ambiguous board moves carry origin digits, rival drops carry 打", () => {
+  it("ambiguous board moves carry 左/右, rival drops carry 打", () => {
     const pos = bare();
     pos.board[idx(4, 8)] = { kind: "OU", color: "sente", promoted: false };
     pos.board[idx(0, 0)] = { kind: "OU", color: "gote", promoted: false };
@@ -153,10 +153,10 @@ describe("labels and hand order", () => {
     pos.board[idx(3, 7)] = { kind: "KI", color: "sente", promoted: false };
     pos.board[idx(5, 7)] = { kind: "KI", color: "sente", promoted: false };
     expect(moveLabel(pos, { from: idx(3, 7), to: idx(4, 7), kind: "KI", promote: false })).toBe(
-      "☗5八金(68)",
+      "☗5八金左",
     );
     expect(moveLabel(pos, { from: idx(5, 7), to: idx(4, 7), kind: "KI", promote: false })).toBe(
-      "☗5八金(48)",
+      "☗5八金右",
     );
     // A gold in hand also reaches 5八: the drop needs 打, while the
     // board move stays unmarked (unmarked means the board piece).
@@ -174,7 +174,7 @@ describe("labels and hand order", () => {
     pos.board[idx(4, 8)] = { kind: "OU", color: "sente", promoted: false };
     pos.board[idx(0, 0)] = { kind: "OU", color: "gote", promoted: false };
     // と on 5六 reaches 5五; a pawn drop on 5五 is a different label,
-    // so neither takes 打 or origin digits.
+    // so neither takes 打 or a disambiguation suffix.
     pos.board[idx(4, 5)] = { kind: "FU", color: "sente", promoted: true };
     pos.hands.sente = { FU: 1 };
     expect(moveLabel(pos, { from: idx(4, 5), to: idx(4, 4), kind: "FU", promote: false })).toBe(
@@ -426,5 +426,103 @@ describe("uchifuzume", () => {
     const mated = playMove(game, { from: null, to: idx(8, 1), kind: "HI", promote: false });
     expect(mated).not.toBeNull();
     expect(gameStatus(mated!)).toBe("checkmate");
+  });
+});
+
+// Association disambiguation (上・寄・引・左・右・直): expectations
+// are the Japan Shogi Association's own notation examples, with
+// ranks written as kanji here. A unique action stands alone; a
+// unique relative position stands alone; otherwise both are written.
+describe("association disambiguation", () => {
+  // Place sente pieces on a bare board with both kings, then label.
+  const label = (
+    pieces: [number, number, "KI" | "GI" | "FU" | "HI", boolean][],
+    from: [number, number],
+    to: [number, number],
+    kind: "KI" | "GI" | "FU" | "HI",
+  ): string => {
+    const pos = bare();
+    pos.board[idx(4, 8)] = { kind: "OU", color: "sente", promoted: false };
+    pos.board[idx(4, 0)] = { kind: "OU", color: "gote", promoted: false };
+    for (const [x, y, pieceKind, promoted] of pieces) {
+      pos.board[idx(x, y)] = { kind: pieceKind, color: "sente", promoted };
+    }
+    return moveLabel(pos, {
+      from: idx(from[0], from[1]),
+      to: idx(to[0], to[1]),
+      kind,
+      promote: false,
+    });
+  };
+  it("unique action stands alone: 上 against 寄, 上 against 引", () => {
+    // Golds 9三 and 7二 both reach 8二.
+    const golds: [number, number, "KI", boolean][] = [
+      [0, 2, "KI", false],
+      [2, 1, "KI", false],
+    ];
+    expect(label(golds, [0, 2], [1, 1], "KI")).toBe("☗8二金上");
+    expect(label(golds, [2, 1], [1, 1], "KI")).toBe("☗8二金寄");
+    // Golds 4三 and 3一 both reach 3二.
+    const golds2: [number, number, "KI", boolean][] = [
+      [5, 2, "KI", false],
+      [6, 0, "KI", false],
+    ];
+    expect(label(golds2, [5, 2], [6, 1], "KI")).toBe("☗3二金上");
+    expect(label(golds2, [6, 0], [6, 1], "KI")).toBe("☗3二金引");
+  });
+  it("same action falls back to 左/右, straight gold reads 直", () => {
+    // Golds 9二 and 7二 both move up to 8一.
+    const golds: [number, number, "KI", boolean][] = [
+      [0, 1, "KI", false],
+      [2, 1, "KI", false],
+    ];
+    expect(label(golds, [0, 1], [1, 0], "KI")).toBe("☗8一金左");
+    expect(label(golds, [2, 1], [1, 0], "KI")).toBe("☗8一金右");
+    // Golds 8九 and 7九 both reach 7八; the straight one is 直.
+    const golds2: [number, number, "KI", boolean][] = [
+      [1, 8, "KI", false],
+      [2, 8, "KI", false],
+    ];
+    expect(label(golds2, [1, 8], [2, 7], "KI")).toBe("☗7八金左");
+    expect(label(golds2, [2, 8], [2, 7], "KI")).toBe("☗7八金直");
+  });
+  it("three or more rivals combine position and action when needed", () => {
+    // と金 on 7九, 8九, 9九, 9八, 8七 all reach 8八.
+    const tokins: [number, number, "FU", boolean][] = [
+      [2, 8, "FU", true],
+      [1, 8, "FU", true],
+      [0, 8, "FU", true],
+      [0, 7, "FU", true],
+      [1, 6, "FU", true],
+    ];
+    expect(label(tokins, [2, 8], [1, 7], "FU")).toBe("☗8八と右");
+    expect(label(tokins, [1, 8], [1, 7], "FU")).toBe("☗8八と直");
+    expect(label(tokins, [0, 8], [1, 7], "FU")).toBe("☗8八と左上");
+    expect(label(tokins, [0, 7], [1, 7], "FU")).toBe("☗8八と寄");
+    expect(label(tokins, [1, 6], [1, 7], "FU")).toBe("☗8八と引");
+  });
+  it("dragon never reads 直: straight dragon ranks as 右", () => {
+    // Dragons 9九 and 8九 both reach 8八.
+    const dragons: [number, number, "HI", boolean][] = [
+      [0, 8, "HI", true],
+      [1, 8, "HI", true],
+    ];
+    expect(label(dragons, [0, 8], [1, 7], "HI")).toBe("☗8八龍左");
+    expect(label(dragons, [1, 8], [1, 7], "HI")).toBe("☗8八龍右");
+  });
+  it("left and right are from the mover's seat for gote too", () => {
+    // Gote golds 2二 and 4二 both move sideways to 3二; from the
+    // gote seat the 2二 gold is on the left.
+    const pos = bare("gote");
+    pos.board[idx(4, 8)] = { kind: "OU", color: "sente", promoted: false };
+    pos.board[idx(4, 0)] = { kind: "OU", color: "gote", promoted: false };
+    pos.board[idx(7, 1)] = { kind: "KI", color: "gote", promoted: false };
+    pos.board[idx(5, 1)] = { kind: "KI", color: "gote", promoted: false };
+    expect(moveLabel(pos, { from: idx(7, 1), to: idx(6, 1), kind: "KI", promote: false })).toBe(
+      "☖3二金左",
+    );
+    expect(moveLabel(pos, { from: idx(5, 1), to: idx(6, 1), kind: "KI", promote: false })).toBe(
+      "☖3二金右",
+    );
   });
 });
