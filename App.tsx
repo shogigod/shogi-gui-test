@@ -13,6 +13,7 @@ import {
   lastMove,
   loadKif,
   perpetualCheckLoser,
+  recordClock,
   playMove,
   redoMove,
   undoMove,
@@ -80,14 +81,19 @@ export default function App({ initialGame }: { initialGame?: Game } = {}): React
     status === "repetition-draw" ||
     status === "perpetual-check";
 
+  // Replay of a loaded record shows its recorded consumed time
+  // and never counts real time; only a hand-played game ticks.
+  const recorded = recordClock(game);
+
   // Tick the elapsed clock for the side to move; stop at game end.
   useEffect(() => {
+    if (recorded) return;
     const timer = setInterval(
       () => setClock((c) => advanceClock(c, Date.now(), over ? null : position.turn)),
       250,
     );
     return () => clearInterval(timer);
-  }, [over, position.turn]);
+  }, [over, position.turn, recorded]);
 
   // Charge time up to now to the current side before the turn changes.
   const settleClock = (): void =>
@@ -106,7 +112,9 @@ export default function App({ initialGame }: { initialGame?: Game } = {}): React
   const commit = (move: Move): void => {
     const next = playMove(game, move);
     if (next) {
-      if (game.cursor === 0) setClock((c) => startClock(c, Date.now()));
+      if (recorded) {
+        // Branching off a record stays on recorded time.
+      } else if (game.cursor === 0) setClock((c) => startClock(c, Date.now()));
       else settleClock();
       setGame(next);
     }
@@ -133,7 +141,9 @@ export default function App({ initialGame }: { initialGame?: Game } = {}): React
   // before the first move the clock returns to unstarted at zero;
   // forward past the first move it starts again.
   const navigate = (next: Game): void => {
-    if (next.cursor === 0) setClock(createClock(Date.now()));
+    if (recorded) {
+      // Stepping through a record only moves the recorded display.
+    } else if (next.cursor === 0) setClock(createClock(Date.now()));
     else if (game.cursor === 0) setClock((c) => startClock(c, Date.now()));
     else settleClock();
     setGame(next);
@@ -183,12 +193,14 @@ export default function App({ initialGame }: { initialGame?: Game } = {}): React
   // Render one komadai (hand-piece stand) with that side's clock.
   const komadai = (color: Color): React.JSX.Element => {
     const kinds = HAND_ORDER.filter((kind) => position.hands[color][kind]);
-    const active = clock.started && position.turn === color && !over;
+    const active = !recorded && clock.started && position.turn === color && !over;
     return (
       <View style={[styles.komadai, active ? styles.komadaiActive : null]}>
         <Text style={styles.handLabel}>{color === "sente" ? "☗" : "☖"}</Text>
         <Text style={[styles.clock, active ? styles.clockActive : null]}>
-          {formatClock(color === "sente" ? clock.senteMs : clock.goteMs)}
+          {formatClock(
+            color === "sente" ? (recorded ?? clock).senteMs : (recorded ?? clock).goteMs,
+          )}
         </Text>
         {kinds.length === 0 ? <Text style={styles.noHand}>持ち駒なし</Text> : null}
         {kinds.map((kind) => {

@@ -22,11 +22,21 @@ interface PlayedMove {
   label: string;
 }
 
+// Recorded consumed time per side, milliseconds.
+export interface RecordClock {
+  senteMs: number;
+  goteMs: number;
+}
+
 // Immutable game: position stack plus a cursor for undo and redo.
+// A loaded record carries recordClockMs, one entry per cursor:
+// the recorded consumed time up to that move. Replay shows those
+// values and never counts real time. A hand-played game has none.
 export interface Game {
   positions: Position[];
   played: PlayedMove[];
   cursor: number;
+  recordClockMs?: RecordClock[];
 }
 
 // Terminal and check states of the side to move. Repetition states
@@ -65,8 +75,53 @@ export function loadRecord(record: LibGame): Game {
     if (!next) throw new Error(`illegal move in record: ${moveLabel(currentPosition(game), move)}`);
     game = next;
   }
-  return { ...game, cursor: 0 };
+  return { ...game, cursor: 0, recordClockMs: recordClockSeries(record) };
 }
+
+// Parse one recorded move time to milliseconds. KIF writes
+// "m:ss/h:mm:ss" (this move / cumulative for the mover); CSA
+// writes "T<seconds>" for this move only. Null when unrecorded.
+function parseMoveTime(
+  text: string | null | undefined,
+): { moveMs: number; totalMs: number | null } | null {
+  if (!text) return null;
+  const csa = /^T(\d+)$/.exec(text.trim());
+  if (csa) return { moveMs: Number(csa[1]) * 1000, totalMs: null };
+  const parts = text.split("/").map((part) => {
+    const fields = part.trim().split(":").map(Number);
+    if (fields.some((field) => !Number.isFinite(field))) return null;
+    return fields.reduce((sum, field) => sum * 60 + field, 0) * 1000;
+  });
+  if (parts[0] === null || parts[0] === undefined) return null;
+  return { moveMs: parts[0], totalMs: parts[1] ?? null };
+}
+
+// Recorded consumed time at every cursor of a loaded record.
+// The mover of move i is the side to move before it; sides
+// alternate from the initial turn. Unrecorded times stay at the
+// last recorded total, so a record without times reads 0:00.
+function recordClockSeries(record: LibGame): RecordClock[] {
+  const series: RecordClock[] = [{ senteMs: 0, goteMs: 0 }];
+  let turn = record.initial.turn;
+  for (let i = 0; i < record.moves.length; i++) {
+    const previous = series[i];
+    const parsed = parseMoveTime(record.moveTimes?.[i]);
+    const charged =
+      parsed === null
+        ? previous[turn === "sente" ? "senteMs" : "goteMs"]
+        : (parsed.totalMs ?? previous[turn === "sente" ? "senteMs" : "goteMs"] + parsed.moveMs);
+    series.push(
+      turn === "sente" ? { ...previous, senteMs: charged } : { ...previous, goteMs: charged },
+    );
+    turn = turn === "sente" ? "gote" : "sente";
+  }
+  return series;
+}
+
+// Recorded consumed time at the cursor, or null for a hand-played
+// game whose clock counts real time from the first move.
+export const recordClock = (game: Game): RecordClock | null =>
+  game.recordClockMs ? game.recordClockMs[game.cursor] : null;
 
 // Position at the cursor.
 export const currentPosition = (game: Game): Position => game.positions[game.cursor];
@@ -84,7 +139,12 @@ export function playMove(game: Game, move: Move): Game | null {
   positions.push(applyMove(position, move));
   const previousTo = game.cursor === 0 ? null : game.played[game.cursor - 1].move.to;
   played.push({ move, label: moveLabel(position, move, previousTo) });
-  return { positions, played, cursor: game.cursor + 1 };
+  // Branching off a loaded record keeps the recorded times up to
+  // the branch point; the new move charges no recorded time.
+  const recordClockMs = game.recordClockMs
+    ? [...game.recordClockMs.slice(0, game.cursor + 1), game.recordClockMs[game.cursor]]
+    : undefined;
+  return { positions, played, cursor: game.cursor + 1, recordClockMs };
 }
 
 // Step one move back, keeping the redo branch.

@@ -16,6 +16,7 @@ import {
   loadRecord,
   perpetualCheckLoser,
   playMove,
+  recordClock,
   repetition,
   redoMove,
   undoMove,
@@ -316,6 +317,15 @@ describe("loadKif", () => {
     expect(currentPosition(end).hands.sente.KA).toBe(1);
     expect(currentPosition(end).turn).toBe("sente");
   });
+  it("replay clock shows recorded consumed time, never real time", () => {
+    const game = loadKif(kif);
+    expect(recordClock(game)).toEqual({ senteMs: 0, goteMs: 0 });
+    expect(recordClock(redoMove(game))).toEqual({ senteMs: 1000, goteMs: 0 });
+    expect(recordClock(jumpToMove(game, 2))).toEqual({ senteMs: 1000, goteMs: 1000 });
+    expect(recordClock(goToEnd(game))).toEqual({ senteMs: 2000, goteMs: 2000 });
+    // Stepping back and forth is a pure function of the cursor.
+    expect(recordClock(undoMove(goToEnd(game)))).toEqual({ senteMs: 2000, goteMs: 1000 });
+  });
   it("rejects text that is not KIF", () => {
     expect(() => loadKif("not a kifu")).toThrow();
   });
@@ -330,6 +340,14 @@ describe("loadRecord", () => {
     expect(game.played).toHaveLength(4);
     expect(game.played[0].label).toBe("☗7六歩");
     expect(currentPosition(goToEnd(game)).hands.sente.KA).toBe(1);
+  });
+  it("a record without times reads 0:00 at every cursor", () => {
+    const game = loadRecord(parseKi2Game("▲７六歩 △３四歩"));
+    expect(recordClock(game)).toEqual({ senteMs: 0, goteMs: 0 });
+    expect(recordClock(goToEnd(game))).toEqual({ senteMs: 0, goteMs: 0 });
+  });
+  it("a hand-played game has no recorded clock", () => {
+    expect(recordClock(createGame())).toBeNull();
   });
   it("rejects a record with no moves", () => {
     expect(() => loadRecord(parseKi2Game(""))).toThrow();
