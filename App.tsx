@@ -48,7 +48,6 @@ import {
   displayRanks,
   displaySquares,
   farColor,
-  handSurplus,
   pieceUpsideDown,
   type Orientation,
 } from "./src/view";
@@ -184,7 +183,6 @@ export default function App({ initialGame }: { initialGame?: Game } = {}): React
   // Render one komadai (hand-piece stand) with that side's clock.
   const komadai = (color: Color): React.JSX.Element => {
     const kinds = HAND_ORDER.filter((kind) => position.hands[color][kind]);
-    const surplus = handSurplus(position, color);
     const active = clock.started && position.turn === color && !over;
     return (
       <View style={[styles.komadai, active ? styles.komadaiActive : null]}>
@@ -193,19 +191,6 @@ export default function App({ initialGame }: { initialGame?: Game } = {}): React
           {formatClock(color === "sente" ? clock.senteMs : clock.goteMs)}
         </Text>
         {kinds.length === 0 ? <Text style={styles.noHand}>持ち駒なし</Text> : null}
-        {surplus.length > 0 ? (
-          <Text
-            style={styles.handDiff}
-            accessibilityLabel={`${color} hand surplus ${surplus
-              .map(({ kind, count }) => `${PIECE_LABEL[kind]} ${count}`)
-              .join(", ")}`}
-          >
-            差分{" "}
-            {surplus
-              .map(({ kind, count }) => `+${PIECE_LABEL[kind]}${count > 1 ? count : ""}`)
-              .join(" ")}
-          </Text>
-        ) : null}
         {kinds.map((kind) => {
           const count = position.hands[color][kind] ?? 0;
           return (
@@ -496,7 +481,6 @@ const styles = StyleSheet.create({
   clock: { fontSize: 16, fontVariant: ["tabular-nums"] },
   clockActive: { fontWeight: "bold" },
   noHand: { fontSize: 14, color: "#666" },
-  handDiff: { fontSize: 14, color: "#2e7d32", fontWeight: "bold" },
   handPiece: { paddingHorizontal: 8, paddingVertical: 4, borderWidth: 1, borderColor: "#8a6d3b" },
   choiceRow: {
     width: COLUMN_WIDTH,

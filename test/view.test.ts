@@ -2,16 +2,8 @@
 // Expectations come from board geometry, not implementation output.
 import { describe, expect, it } from "vitest";
 import * as fc from "fast-check";
-import {
-  displayFiles,
-  displayRanks,
-  displaySquares,
-  farColor,
-  handDifferences,
-  handSurplus,
-  pieceUpsideDown,
-} from "../src/view";
-import { idx, initialPosition, squareName, type Position } from "../src/shogi";
+import { displayFiles, displayRanks, displaySquares, farColor, pieceUpsideDown } from "../src/view";
+import { idx, squareName } from "../src/shogi";
 
 describe("display squares", () => {
   it("sente viewpoint renders 9一 first and 1九 last", () => {
@@ -60,65 +52,5 @@ describe("coordinates and piece direction", () => {
     expect(pieceUpsideDown("sente", "sente")).toBe(false);
     expect(pieceUpsideDown("sente", "gote")).toBe(true);
     expect(pieceUpsideDown("gote", "gote")).toBe(false);
-  });
-});
-
-describe("hand differences", () => {
-  // Position with the given hands and an empty board.
-  const withHands = (
-    sente: Position["hands"]["sente"],
-    gote: Position["hands"]["gote"],
-  ): Position => ({
-    board: Array.from({ length: 81 }, () => null),
-    hands: { sente, gote },
-    turn: "sente",
-  });
-  it("initial position and equal hands have no difference", () => {
-    expect(handDifferences(initialPosition())).toEqual([]);
-    expect(handDifferences(withHands({ FU: 2, KI: 1 }, { FU: 2, KI: 1 }))).toEqual([]);
-    expect(handSurplus(withHands({ FU: 1 }, { FU: 1 }), "sente")).toEqual([]);
-  });
-  it("differences are sente minus gote in canonical order", () => {
-    // Sente leads by one rook and two pawns, trails by one gold.
-    const pos = withHands({ FU: 3, HI: 1 }, { FU: 1, KI: 1 });
-    expect(handDifferences(pos)).toEqual([
-      { kind: "HI", sente: 1, gote: 0, diff: 1 },
-      { kind: "KI", sente: 0, gote: 1, diff: -1 },
-      { kind: "FU", sente: 3, gote: 1, diff: 2 },
-    ]);
-  });
-  it("each side's surplus is only what it leads by", () => {
-    const pos = withHands({ FU: 3, HI: 1 }, { FU: 1, KI: 1 });
-    expect(handSurplus(pos, "sente")).toEqual([
-      { kind: "HI", count: 1 },
-      { kind: "FU", count: 2 },
-    ]);
-    expect(handSurplus(pos, "gote")).toEqual([{ kind: "KI", count: 1 }]);
-  });
-  it("surpluses of both sides never share a kind", () => {
-    fc.assert(
-      fc.property(
-        fc.dictionary(
-          fc.constantFrom("HI", "KA", "KI", "GI", "KE", "KY", "FU"),
-          fc.integer({ min: 0, max: 4 }),
-        ),
-        fc.dictionary(
-          fc.constantFrom("HI", "KA", "KI", "GI", "KE", "KY", "FU"),
-          fc.integer({ min: 0, max: 4 }),
-        ),
-        (sente, gote) => {
-          const pos = withHands(sente, gote);
-          const senteKinds = handSurplus(pos, "sente").map((e) => e.kind);
-          for (const { kind } of handSurplus(pos, "gote")) {
-            expect(senteKinds).not.toContain(kind);
-          }
-          // Every reported difference recomputes from the raw counts.
-          for (const d of handDifferences(pos)) {
-            expect(d.diff).toBe((sente[d.kind] ?? 0) - (gote[d.kind] ?? 0));
-            expect(d.diff).not.toBe(0);
-          }
-        },
-      ),
-    );
   });
 });
