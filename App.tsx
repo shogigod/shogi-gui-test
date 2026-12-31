@@ -89,8 +89,14 @@ export default function App(): React.JSX.Element {
     setPending(null);
   };
 
-  // Handle a board square tap.
+  // Handle a board square tap. Tapping the selected square again
+  // clears the selection instead of reselecting the same piece.
   const onSquare = (square: number): void => {
+    if (selection?.type === "square" && selection.square === square) {
+      setSelection(null);
+      setPending(null);
+      return;
+    }
     const options = targets.filter((m) => m.to === square);
     if (options.length === 1) return commit(options[0]);
     if (options.length > 1) return setPending(options);
@@ -150,7 +156,13 @@ export default function App(): React.JSX.Element {
               key={kind}
               disabled={position.turn !== color || over}
               accessibilityLabel={`${color} hand ${PIECE_LABEL[kind]} ${count}`}
-              onPress={() => setSelection({ type: "hand", kind })}
+              onPress={() =>
+                setSelection(
+                  selection?.type === "hand" && selection.kind === kind
+                    ? null
+                    : { type: "hand", kind },
+                )
+              }
               style={[
                 styles.handPiece,
                 selection?.type === "hand" && selection.kind === kind ? styles.selected : null,
@@ -246,6 +258,13 @@ export default function App(): React.JSX.Element {
               <Text style={styles.buttonText}>{move.promote ? "成" : "不成"}</Text>
             </Pressable>
           ))}
+          <Pressable
+            accessibilityLabel="Cancel promotion choice"
+            onPress={() => setPending(null)}
+            style={styles.button}
+          >
+            <Text style={styles.buttonText}>Cancel</Text>
+          </Pressable>
         </View>
       ) : null}
       <View style={styles.choiceRow}>

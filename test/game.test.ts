@@ -15,7 +15,17 @@ import {
   redoMove,
   undoMove,
 } from "../src/game";
-import { HAND_ORDER, idx, isInCheck, moveLabel, squareName, type Position } from "../src/shogi";
+import {
+  allLegalMoves,
+  applyMove,
+  HAND_ORDER,
+  idx,
+  initialPosition,
+  isInCheck,
+  moveLabel,
+  squareName,
+  type Position,
+} from "../src/shogi";
 
 // Empty board helper for constructed positions.
 function bare(turn: "sente" | "gote" = "sente"): Position {
@@ -151,6 +161,46 @@ describe("labels and hand order", () => {
     );
     expect(moveLabel(pos, { from: idx(3, 7), to: idx(4, 7), kind: "KI", promote: false })).toBe(
       "☗5八金",
+    );
+  });
+  it("promoted piece and drop of its base kind need no disambiguation", () => {
+    const pos = bare();
+    pos.board[idx(4, 8)] = { kind: "OU", color: "sente", promoted: false };
+    pos.board[idx(0, 0)] = { kind: "OU", color: "gote", promoted: false };
+    // と on 5六 reaches 5五; a pawn drop on 5五 is a different label,
+    // so neither takes 打 or origin digits.
+    pos.board[idx(4, 5)] = { kind: "FU", color: "sente", promoted: true };
+    pos.hands.sente = { FU: 1 };
+    expect(moveLabel(pos, { from: idx(4, 5), to: idx(4, 4), kind: "FU", promote: false })).toBe(
+      "☗5五と",
+    );
+    expect(moveLabel(pos, { from: null, to: idx(4, 4), kind: "FU", promote: false })).toBe(
+      "☗5五歩",
+    );
+  });
+  it("forced promotion still reads 成", () => {
+    const pos = bare();
+    pos.board[idx(4, 8)] = { kind: "OU", color: "sente", promoted: false };
+    pos.board[idx(0, 0)] = { kind: "OU", color: "gote", promoted: false };
+    // A pawn on 5二 must promote on 5一; the label keeps 成.
+    pos.board[idx(4, 1)] = { kind: "FU", color: "sente", promoted: false };
+    expect(moveLabel(pos, { from: idx(4, 1), to: idx(4, 0), kind: "FU", promote: true })).toBe(
+      "☗5一歩成",
+    );
+  });
+  it("labels of distinct legal moves are distinct in random play", () => {
+    fc.assert(
+      fc.property(fc.array(fc.nat(), { maxLength: 60 }), (choices) => {
+        let pos = initialPosition();
+        for (const choice of choices) {
+          const moves = allLegalMoves(pos);
+          if (moves.length === 0) break;
+          const labels = moves.map((move) => moveLabel(pos, move));
+          expect(new Set(labels).size).toBe(labels.length);
+          pos = applyMove(pos, moves[choice % moves.length]);
+        }
+      }),
+      { numRuns: 20 },
     );
   });
   it("hand order is strongest first without the king", () => {

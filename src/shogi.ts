@@ -317,11 +317,14 @@ const originDigits = (square: number): string => {
 // Promotion choice from the same origin is not ambiguity.
 function hasBoardRival(pos: Position, move: Move): boolean {
   const promoted = move.from === null ? false : (pos.board[move.from]?.promoted ?? false);
-  return allLegalMoves(pos).some((other) => {
-    if (other.to !== move.to || other.kind !== move.kind) return false;
-    if (other.from === null || other.from === move.from) return false;
-    return (pos.board[other.from]?.promoted ?? false) === promoted;
-  });
+  return pos.board.some(
+    (piece, from) =>
+      from !== move.from &&
+      piece?.color === pos.turn &&
+      piece.kind === move.kind &&
+      piece.promoted === promoted &&
+      movesFrom(pos, from).some((other) => other.to === move.to),
+  );
 }
 
 // Whether promotion was available for this board move.
