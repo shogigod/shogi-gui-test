@@ -487,22 +487,22 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: "#8a6d3b",
     backgroundColor: "#e8cf9f",
   },
-  komadaiActive: { borderWidth: 2, borderColor: "#333" },
+  // Side to move stands out by stand colour, not a border.
+  komadaiActive: { backgroundColor: "#dcbd82" },
   handLabel: { fontSize: 18 },
   clock: { fontSize: 16, fontVariant: ["tabular-nums"] },
   clockActive: { fontWeight: "bold" },
   noHand: { fontSize: 14, color: "#666" },
+  // Hand pieces sit on the stand with no border; selection is
+  // shown by the selected background colour alone.
   handPiece: {
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 4,
     paddingVertical: 2,
-    borderWidth: 1,
-    borderColor: "#8a6d3b",
+    borderRadius: 6,
   },
   choiceRow: {
     width: COLUMN_WIDTH,
