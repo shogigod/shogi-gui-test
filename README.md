@@ -21,8 +21,9 @@ board piece could also reach the square, origin digits such as (68)
 on ambiguous board moves, and 成/不成 for the promotion choice.
 Rules adjudication and KIF parsing come from
 [shogi-js-test](https://github.com/shogigod/shogi-js-test), pinned by
-commit sha as a git dependency. Pasted KIF text can be loaded and
-replayed with the same move list and navigation.
+commit sha as a git dependency. KIF text pasted into the wide
+textarea in the collapsible KIF panel can be loaded and replayed
+with the same move list and navigation.
 
 Undefined yet: the desktop (macOS/Windows/GNU/Linux) React Native
 runtime choice, engine (USI) integration, kifu export,

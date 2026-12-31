@@ -29,6 +29,13 @@ import {
   type Move,
 } from "./src/shogi";
 import {
+  KIF_PANEL_INITIALLY_OPEN,
+  KIF_TEXTAREA_HEIGHT,
+  KIF_TEXTAREA_ROWS,
+  kifPanelOpenAfterLoad,
+  toggleKifPanel,
+} from "./src/kif-panel";
+import {
   displayFiles,
   displayRanks,
   displaySquares,
@@ -52,6 +59,7 @@ export default function App(): React.JSX.Element {
   const [clock, setClock] = useState<GameClock>(() => createClock(Date.now()));
   const [kifText, setKifText] = useState("");
   const [kifError, setKifError] = useState<string | null>(null);
+  const [kifPanelOpen, setKifPanelOpen] = useState(KIF_PANEL_INITIALLY_OPEN);
   const position = currentPosition(game);
   const status = gameStatus(game);
   const last = lastMove(game);
@@ -127,7 +135,8 @@ export default function App(): React.JSX.Element {
     setPending(null);
   };
 
-  // Load pasted KIF text as a replayable game from move 0.
+  // Load pasted KIF text as a replayable game from move 0. The
+  // panel folds away on success and stays open on failure.
   const loadPastedKif = (): void => {
     try {
       setGame(loadKif(kifText));
@@ -135,8 +144,10 @@ export default function App(): React.JSX.Element {
       setSelection(null);
       setPending(null);
       setKifError(null);
+      setKifPanelOpen(kifPanelOpenAfterLoad(true));
     } catch (error) {
       setKifError(error instanceof Error ? error.message : String(error));
+      setKifPanelOpen(kifPanelOpenAfterLoad(false));
     }
   };
 
@@ -325,18 +336,32 @@ export default function App(): React.JSX.Element {
           <Text style={styles.buttonText}>Reset</Text>
         </Pressable>
       </View>
-      <View style={styles.kifRow}>
-        <TextInput
-          accessibilityLabel="Paste KIF"
-          multiline
-          value={kifText}
-          onChangeText={setKifText}
-          placeholder="Paste KIF"
-          style={styles.kifInput}
-        />
-        <Pressable accessibilityLabel="Load KIF" onPress={loadPastedKif} style={styles.button}>
-          <Text style={styles.buttonText}>Load KIF</Text>
+      <View style={styles.kifPanel}>
+        <Pressable
+          accessibilityLabel="Toggle KIF panel"
+          accessibilityState={{ expanded: kifPanelOpen }}
+          onPress={() => setKifPanelOpen(toggleKifPanel(kifPanelOpen))}
+          style={styles.kifHeader}
+        >
+          <Text style={styles.kifHeaderText}>{kifPanelOpen ? "▾" : "▸"} KIF</Text>
         </Pressable>
+        {kifPanelOpen ? (
+          <View style={styles.kifBody}>
+            <TextInput
+              accessibilityLabel="Paste KIF"
+              multiline
+              numberOfLines={KIF_TEXTAREA_ROWS}
+              textAlignVertical="top"
+              value={kifText}
+              onChangeText={setKifText}
+              placeholder="Paste KIF"
+              style={styles.kifInput}
+            />
+            <Pressable accessibilityLabel="Load KIF" onPress={loadPastedKif} style={styles.button}>
+              <Text style={styles.buttonText}>Load KIF</Text>
+            </Pressable>
+          </View>
+        ) : null}
       </View>
       {kifError ? <Text style={styles.kifError}>{kifError}</Text> : null}
       <ScrollView style={styles.moveList}>
@@ -424,15 +449,22 @@ const styles = StyleSheet.create({
   button: { paddingHorizontal: 16, paddingVertical: 8, backgroundColor: "#333", borderRadius: 6 },
   disabled: { opacity: 0.4 },
   buttonText: { color: "#fff", fontSize: 16 },
-  kifRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  kifPanel: {
+    width: "min(92vw, 540px)" as unknown as number,
+    borderWidth: 1,
+    borderColor: "#8a6d3b",
+  },
+  kifHeader: { paddingHorizontal: 10, paddingVertical: 6, backgroundColor: "#e8cf9f" },
+  kifHeaderText: { fontSize: 16, fontWeight: "bold" },
+  kifBody: { padding: 8, gap: 8, alignItems: "stretch" },
   kifInput: {
-    width: 260,
-    height: 44,
+    height: KIF_TEXTAREA_HEIGHT,
     borderWidth: 1,
     borderColor: "#8a6d3b",
     paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingVertical: 6,
     fontSize: 12,
+    fontFamily: "monospace",
   },
   kifError: { fontSize: 14, color: "#b71c1c" },
   moveList: { maxHeight: 120, minWidth: 160 },
