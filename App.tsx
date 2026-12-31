@@ -1,6 +1,6 @@
 // Shogi board GUI: one React Native codebase for every platform.
 import React, { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { advanceClock, createClock, formatClock, startClock, type GameClock } from "./src/clock";
 import {
   checkedKingSquare,
@@ -28,6 +28,13 @@ import {
   type Color,
   type Move,
 } from "./src/shogi";
+import {
+  arrowKeyAction,
+  canStepBack,
+  canStepForward,
+  STEP_BACK_LABEL,
+  STEP_FORWARD_LABEL,
+} from "./src/nav";
 import {
   KIF_PANEL_INITIALLY_OPEN,
   KIF_TEXTAREA_HEIGHT,
@@ -128,6 +135,21 @@ export default function App({ initialGame }: { initialGame?: Game } = {}): React
     setSelection(null);
     setPending(null);
   };
+
+  // Arrow keys step one move on web; typing in the KIF textarea
+  // keeps its keys. Native platforms use the buttons.
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    const onKey = (event: KeyboardEvent): void => {
+      const target = event.target as { tagName?: string } | null;
+      if (target?.tagName === "TEXTAREA" || target?.tagName === "INPUT") return;
+      const action = arrowKeyAction(event.key);
+      if (action === "back" && canStepBack(game)) navigate(undoMove(game));
+      if (action === "forward" && canStepForward(game)) navigate(redoMove(game));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   // Start over: fresh game and clock, viewpoint kept.
   const reset = (): void => {
@@ -306,18 +328,22 @@ export default function App({ initialGame }: { initialGame?: Game } = {}): React
           <Text style={styles.buttonText}>|&lt;</Text>
         </Pressable>
         <Pressable
-          disabled={game.cursor === 0}
+          disabled={!canStepBack(game)}
+          accessibilityLabel="1手戻す"
+          accessibilityState={{ disabled: !canStepBack(game) }}
           onPress={() => navigate(undoMove(game))}
-          style={[styles.button, game.cursor === 0 ? styles.disabled : null]}
+          style={[styles.button, styles.stepButton, !canStepBack(game) ? styles.disabled : null]}
         >
-          <Text style={styles.buttonText}>Undo</Text>
+          <Text style={styles.buttonText}>{STEP_BACK_LABEL}</Text>
         </Pressable>
         <Pressable
-          disabled={game.cursor >= game.played.length}
+          disabled={!canStepForward(game)}
+          accessibilityLabel="1手進める"
+          accessibilityState={{ disabled: !canStepForward(game) }}
           onPress={() => navigate(redoMove(game))}
-          style={[styles.button, game.cursor >= game.played.length ? styles.disabled : null]}
+          style={[styles.button, styles.stepButton, !canStepForward(game) ? styles.disabled : null]}
         >
-          <Text style={styles.buttonText}>Redo</Text>
+          <Text style={styles.buttonText}>{STEP_FORWARD_LABEL}</Text>
         </Pressable>
         <Pressable
           disabled={game.cursor >= game.played.length}
@@ -391,19 +417,31 @@ export default function App({ initialGame }: { initialGame?: Game } = {}): React
   );
 }
 
+// Every component shares one centered column width, board included.
+const COLUMN_WIDTH = "min(92vw, 540px)" as unknown as number;
+
 // Layout styles shared by all platforms.
 const styles = StyleSheet.create({
-  root: { flex: 1, alignItems: "center", justifyContent: "center", padding: 16, gap: 8 },
-  title: { fontSize: 28, fontWeight: "bold" },
-  status: { fontSize: 16 },
+  root: {
+    flex: 1,
+    width: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 16,
+    gap: 8,
+    backgroundColor: "#faf6ee",
+  },
+  title: { width: COLUMN_WIDTH, textAlign: "center", fontSize: 28, fontWeight: "bold" },
+  status: { width: COLUMN_WIDTH, textAlign: "center", fontSize: 16 },
   coordRow: {
-    width: "min(92vw, 540px)" as unknown as number,
+    width: COLUMN_WIDTH,
     flexDirection: "row",
+    paddingRight: 22,
   },
   coord: { width: "11.111%", textAlign: "center", fontSize: 12 },
-  boardRow: { flexDirection: "row", alignItems: "stretch", gap: 4 },
+  boardRow: { width: COLUMN_WIDTH, flexDirection: "row", alignItems: "stretch", gap: 4 },
   board: {
-    width: "min(92vw, 540px)" as unknown as number,
+    flex: 1,
     aspectRatio: 1,
     flexDirection: "row",
     flexWrap: "wrap",
@@ -411,7 +449,7 @@ const styles = StyleSheet.create({
     borderColor: "#333",
     backgroundColor: "#f0d9a8",
   },
-  rankColumn: { justifyContent: "space-around" },
+  rankColumn: { width: 18, justifyContent: "space-around" },
   rank: { fontSize: 12, textAlign: "center" },
   square: {
     width: "11.111%",
@@ -433,7 +471,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
     minHeight: 44,
-    minWidth: 240,
+    width: COLUMN_WIDTH,
+    justifyContent: "center",
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderWidth: 1,
@@ -447,12 +486,20 @@ const styles = StyleSheet.create({
   noHand: { fontSize: 14, color: "#666" },
   handDiff: { fontSize: 14, color: "#2e7d32", fontWeight: "bold" },
   handPiece: { paddingHorizontal: 8, paddingVertical: 4, borderWidth: 1, borderColor: "#8a6d3b" },
-  choiceRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  choiceRow: {
+    width: COLUMN_WIDTH,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  stepButton: { paddingHorizontal: 20, paddingVertical: 12 },
   button: { paddingHorizontal: 16, paddingVertical: 8, backgroundColor: "#333", borderRadius: 6 },
   disabled: { opacity: 0.4 },
   buttonText: { color: "#fff", fontSize: 16 },
   kifPanel: {
-    width: "min(92vw, 540px)" as unknown as number,
+    width: COLUMN_WIDTH,
     borderWidth: 1,
     borderColor: "#8a6d3b",
   },
@@ -468,9 +515,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: "monospace",
   },
-  kifError: { fontSize: 14, color: "#b71c1c" },
-  moveList: { maxHeight: 120, minWidth: 160 },
-  moveText: { fontSize: 14, paddingHorizontal: 6, paddingVertical: 2 },
+  kifError: { width: COLUMN_WIDTH, textAlign: "center", fontSize: 14, color: "#b71c1c" },
+  moveList: { width: COLUMN_WIDTH, maxHeight: 120 },
+  moveText: { fontSize: 14, paddingHorizontal: 6, paddingVertical: 2, textAlign: "center" },
   moveCurrent: { backgroundColor: "#ffd54f" },
   moveFuture: { color: "#999" },
 });
