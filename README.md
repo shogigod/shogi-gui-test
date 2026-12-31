@@ -15,8 +15,11 @@ per side, legal-move input with promotion choice, validated play
 with undo/redo, a clickable move list that jumps to any played
 position (plus go-to-start and go-to-end), last-move highlighting,
 the checked king's square highlighted in check and checkmate,
-check and checkmate/no-legal-moves status, and reset. Move generation is a
-minimal duplicated
+check and checkmate/no-legal-moves status, and reset. Move labels use
+Japanese kifu notation: 同 for a repeated destination, 打 only when a
+board piece could also reach the square, origin digits such as (68)
+on ambiguous board moves, and 成/不成 for the promotion choice.
+Move generation is a minimal duplicated
 subset; full rules adjudication belongs to
 [shogi-js-test](https://github.com/shogigod/shogi-js-test).
 Uchifuzume (pawn-drop mate) is not adjudicated here yet.

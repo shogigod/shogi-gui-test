@@ -305,13 +305,48 @@ export function squareName(square: number): string {
   return `${9 - x}${RANK_KANJI[y]}`;
 }
 
-// Move label from the position before the move, e.g. ☗7六歩 or ☖8四歩打.
-export function moveLabel(pos: Position, move: Move): string {
+// Origin square as two digits, file then rank, e.g. 77 for file 7 rank 7.
+const originDigits = (square: number): string => {
+  const [x, y] = xy(square);
+  return `${9 - x}${y + 1}`;
+};
+
+// Whether another board piece of the same identity can also legally
+// reach the same square. A possible drop never makes a board move
+// ambiguous: unmarked means the board piece moved, 打 marks the drop.
+// Promotion choice from the same origin is not ambiguity.
+function hasBoardRival(pos: Position, move: Move): boolean {
+  const promoted = move.from === null ? false : (pos.board[move.from]?.promoted ?? false);
+  return allLegalMoves(pos).some((other) => {
+    if (other.to !== move.to || other.kind !== move.kind) return false;
+    if (other.from === null || other.from === move.from) return false;
+    return (pos.board[other.from]?.promoted ?? false) === promoted;
+  });
+}
+
+// Whether promotion was available for this board move.
+function promotionAvailable(pos: Position, move: Move): boolean {
+  if (move.from === null) return false;
+  const piece = pos.board[move.from];
+  if (!piece || !promotable(piece)) return false;
+  return inZone(piece.color, xy(move.from)[1]) || inZone(piece.color, xy(move.to)[1]);
+}
+
+// Move label from the position before the move, Japanese kifu style.
+// Same destination as the previous move reads 同 instead of coordinates.
+// 打 marks a drop only when a board piece could also reach the square;
+// an ambiguous board move carries its origin digits, e.g. ☗5八金(68).
+// Declining an available promotion reads 不成.
+export function moveLabel(pos: Position, move: Move, previousTo: number | null = null): string {
   const mark = pos.turn === "sente" ? "☗" : "☖";
+  const destination = previousTo === move.to ? "同" : squareName(move.to);
   const piece =
     move.from === null
       ? PIECE_LABEL[move.kind]
       : pieceLabel(pos.board[move.from] ?? { kind: move.kind, color: pos.turn, promoted: false });
-  const suffix = move.from === null ? "打" : move.promote ? "成" : "";
-  return `${mark}${squareName(move.to)}${piece}${suffix}`;
+  const rival = hasBoardRival(pos, move);
+  const dropMark = move.from === null && rival ? "打" : "";
+  const promotion = move.promote ? "成" : promotionAvailable(pos, move) ? "不成" : "";
+  const origin = move.from !== null && rival ? `(${originDigits(move.from)})` : "";
+  return `${mark}${destination}${piece}${dropMark}${promotion}${origin}`;
 }

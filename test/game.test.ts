@@ -103,12 +103,54 @@ describe("labels and hand order", () => {
     const pos = bare();
     pos.board[idx(4, 8)] = { kind: "OU", color: "sente", promoted: false };
     pos.hands.sente = { FU: 1 };
+    // No board pawn can reach 5五, so 打 is omitted.
     expect(moveLabel(pos, { from: null, to: idx(4, 4), kind: "FU", promote: false })).toBe(
-      "☗5五歩打",
+      "☗5五歩",
     );
     pos.board[idx(4, 3)] = { kind: "KA", color: "sente", promoted: false };
     expect(moveLabel(pos, { from: idx(4, 3), to: idx(2, 1), kind: "KA", promote: true })).toBe(
       "☗7二角成",
+    );
+    // Declining the available promotion reads 不成.
+    expect(moveLabel(pos, { from: idx(4, 3), to: idx(2, 1), kind: "KA", promote: false })).toBe(
+      "☗7二角不成",
+    );
+  });
+  it("same destination as the previous move reads 同", () => {
+    // Bishop-exchange opening: 7六歩 3四歩 2二角成 同銀.
+    let game = createGame();
+    const play = (from: number, to: number, kind: "FU" | "KA" | "GI", promote = false) => {
+      game = playMove(game, { from, to, kind, promote })!;
+      expect(game).not.toBeNull();
+    };
+    play(idx(2, 6), idx(2, 5), "FU");
+    play(idx(6, 2), idx(6, 3), "FU");
+    play(idx(1, 7), idx(7, 1), "KA", true);
+    play(idx(6, 0), idx(7, 1), "GI");
+    expect(game.played.map((p) => p.label)).toEqual(["☗7六歩", "☖3四歩", "☗2二角成", "☖同銀"]);
+  });
+  it("ambiguous board moves carry origin digits, rival drops carry 打", () => {
+    const pos = bare();
+    pos.board[idx(4, 8)] = { kind: "OU", color: "sente", promoted: false };
+    pos.board[idx(0, 0)] = { kind: "OU", color: "gote", promoted: false };
+    // Golds on 6八 and 4八 both reach 5八.
+    pos.board[idx(3, 7)] = { kind: "KI", color: "sente", promoted: false };
+    pos.board[idx(5, 7)] = { kind: "KI", color: "sente", promoted: false };
+    expect(moveLabel(pos, { from: idx(3, 7), to: idx(4, 7), kind: "KI", promote: false })).toBe(
+      "☗5八金(68)",
+    );
+    expect(moveLabel(pos, { from: idx(5, 7), to: idx(4, 7), kind: "KI", promote: false })).toBe(
+      "☗5八金(48)",
+    );
+    // A gold in hand also reaches 5八: the drop needs 打, while the
+    // board move stays unmarked (unmarked means the board piece).
+    pos.board[idx(5, 7)] = null;
+    pos.hands.sente = { KI: 1 };
+    expect(moveLabel(pos, { from: null, to: idx(4, 7), kind: "KI", promote: false })).toBe(
+      "☗5八金打",
+    );
+    expect(moveLabel(pos, { from: idx(3, 7), to: idx(4, 7), kind: "KI", promote: false })).toBe(
+      "☗5八金",
     );
   });
   it("hand order is strongest first without the king", () => {

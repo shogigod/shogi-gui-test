@@ -46,7 +46,8 @@ export function playMove(game: Game, move: Move): Game | null {
   const positions = game.positions.slice(0, game.cursor + 1);
   const played = game.played.slice(0, game.cursor);
   positions.push(applyMove(position, move));
-  played.push({ move, label: moveLabel(position, move) });
+  const previousTo = game.cursor === 0 ? null : game.played[game.cursor - 1].move.to;
+  played.push({ move, label: moveLabel(position, move, previousTo) });
   return { positions, played, cursor: game.cursor + 1 };
 }
 
