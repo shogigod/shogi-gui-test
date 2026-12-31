@@ -1,3 +1,28 @@
 # shogi-gui-test
 
 [WIP] Shogi GUI for Web, iOS, Android, macOS, Windows, and GNU/Linux
+
+A shogi board GUI written in React Native, aiming at a single codebase
+for Web, iOS, Android, macOS, Windows, and GNU/Linux.
+
+Current state: board display, hand pieces, legal-move input with
+promotion choice, and reset. Move generation is a minimal duplicated
+subset; full rules adjudication belongs to
+[shogi-js-test](https://github.com/shogigod/shogi-js-test).
+Uchifuzume (pawn-drop mate) is not adjudicated here yet.
+
+Undefined yet: the desktop (macOS/Windows/GNU/Linux) React Native
+runtime choice, engine (USI) integration, kifu import/export,
+and packaging per platform.
+
+## Development
+
+```sh
+pnpm install
+pnpm exec nx check
+pnpm exec nx test
+```
+
+## License
+
+MIT

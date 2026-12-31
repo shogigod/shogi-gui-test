@@ -1,0 +1,5 @@
+{
+  "entry": ["index.js", "App.tsx", "test/**/*.ts"],
+  "project": ["App.tsx", "src/**/*.ts", "test/**/*.ts"],
+  "ignoreDependencies": ["react-dom", "react-native-web", "@react-native/babel-preset", "@react-native/metro-config", "nx"]
+}
