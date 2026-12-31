@@ -9,6 +9,8 @@ import {
   initialPosition as libInitialPosition,
   isInCheck as libIsInCheck,
   legalMoves,
+  repetitionOutcome as libRepetitionOutcome,
+  type RepetitionOutcome,
   squareIndex,
   type BaseKind as LibBaseKind,
   type Move as LibMove,
@@ -148,6 +150,13 @@ export const dropMoves = (pos: Position, kind: Exclude<BaseKind, "OU">): Move[] 
 
 // Whether the given color's king is currently attacked.
 export const isInCheck = (pos: Position, color: Color): boolean => libIsInCheck(toLib(pos), color);
+
+// Repetition adjudication from the library: fourfold repetition is
+// a draw, perpetual check loses for the checking side. The GUI only
+// converts its initial position and played moves; it does not judge.
+export type { RepetitionOutcome };
+export const repetitionOutcome = (initial: Position, moves: Move[]): RepetitionOutcome =>
+  libRepetitionOutcome({ initial: toLib(initial), moves: moves.map(moveToLib) });
 
 // Kanji label for a piece.
 export const PIECE_LABEL: Record<BaseKind, string> = {

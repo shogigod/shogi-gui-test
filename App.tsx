@@ -12,6 +12,7 @@ import {
   jumpToMove,
   lastMove,
   loadKif,
+  perpetualCheckLoser,
   playMove,
   redoMove,
   undoMove,
@@ -73,7 +74,12 @@ export default function App({ initialGame }: { initialGame?: Game } = {}): React
   const status = gameStatus(game);
   const last = lastMove(game);
   const checkedKing = checkedKingSquare(game);
-  const over = status === "checkmate" || status === "no-legal-moves";
+  const perpetualLoser = perpetualCheckLoser(game);
+  const over =
+    status === "checkmate" ||
+    status === "no-legal-moves" ||
+    status === "repetition-draw" ||
+    status === "perpetual-check";
 
   // Tick the elapsed clock for the side to move; stop at game end.
   useEffect(() => {
@@ -235,10 +241,16 @@ export default function App({ initialGame }: { initialGame?: Game } = {}): React
     );
   };
 
-  // Status line: turn, check, or game end.
-  const statusText = over
-    ? `${position.turn === "sente" ? "☖ Gote" : "☗ Sente"} wins (${status})`
-    : `${position.turn === "sente" ? "☗ Sente" : "☖ Gote"} to move${status === "check" ? " · check" : ""}`;
+  // Status line: turn, check, or game end. A repetition draw has no
+  // winner; in perpetual check the checking side loses.
+  const statusText =
+    status === "repetition-draw"
+      ? "Draw (repetition)"
+      : status === "perpetual-check"
+        ? `${perpetualLoser === "sente" ? "☖ Gote" : "☗ Sente"} wins (perpetual check)`
+        : over
+          ? `${position.turn === "sente" ? "☖ Gote" : "☗ Sente"} wins (${status})`
+          : `${position.turn === "sente" ? "☗ Sente" : "☖ Gote"} to move${status === "check" ? " · check" : ""}`;
 
   return (
     <View style={styles.root}>

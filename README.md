@@ -15,7 +15,8 @@ per side, legal-move input with promotion choice, validated play
 with undo/redo, a clickable move list that jumps to any played
 position (plus go-to-start and go-to-end), last-move highlighting,
 the checked king's square highlighted in check and checkmate,
-check and checkmate/no-legal-moves status, and reset. Move labels use
+check and checkmate/no-legal-moves status, fourfold-repetition
+draw and perpetual-check loss, and reset. Move labels use
 Japanese kifu notation: 同 for a repeated destination, 打 only when a
 board piece could also reach the square, origin digits such as (68)
 on ambiguous board moves, and 成/不成 for the promotion choice.

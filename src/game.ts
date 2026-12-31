@@ -9,8 +9,11 @@ import {
   isInCheck,
   moveFromLib,
   moveLabel,
+  repetitionOutcome,
+  type Color,
   type Move,
   type Position,
+  type RepetitionOutcome,
 } from "./shogi";
 
 // One played move with its label taken from the position before it.
@@ -26,8 +29,15 @@ export interface Game {
   cursor: number;
 }
 
-// Terminal and check states of the side to move.
-export type GameStatus = "playing" | "check" | "checkmate" | "no-legal-moves";
+// Terminal and check states of the side to move. Repetition states
+// come from the library's adjudication over the line up to the cursor.
+export type GameStatus =
+  | "playing"
+  | "check"
+  | "checkmate"
+  | "no-legal-moves"
+  | "repetition-draw"
+  | "perpetual-check";
 
 // Fresh game at the initial position.
 export function createGame(): Game {
@@ -98,13 +108,32 @@ export const goToStart = (game: Game): Game => jumpToMove(game, 0);
 // Jump to the latest played position.
 export const goToEnd = (game: Game): Game => jumpToMove(game, game.played.length);
 
+// Repetition outcome of the line up to the cursor, judged by the
+// library. The redo branch past the cursor does not count.
+export const repetition = (game: Game): RepetitionOutcome =>
+  repetitionOutcome(
+    game.positions[0],
+    game.played.slice(0, game.cursor).map((played) => played.move),
+  );
+
+// Loser of a perpetual-check repetition at the cursor, else null.
+export const perpetualCheckLoser = (game: Game): Color | null => {
+  const outcome = repetition(game);
+  return outcome.type === "perpetual-check" ? outcome.loser : null;
+};
+
 // Status of the side to move at the cursor.
 export function gameStatus(game: Game): GameStatus {
   const position = currentPosition(game);
   const inCheck = isInCheck(position, position.turn);
-  if (allLegalMoves(position).length > 0) return inCheck ? "check" : "playing";
-  // No legal move loses in shogi, whether in check or not.
-  return inCheck ? "checkmate" : "no-legal-moves";
+  if (allLegalMoves(position).length === 0) {
+    // No legal move loses in shogi, whether in check or not.
+    return inCheck ? "checkmate" : "no-legal-moves";
+  }
+  const outcome = repetition(game);
+  if (outcome.type === "draw") return "repetition-draw";
+  if (outcome.type === "perpetual-check") return "perpetual-check";
+  return inCheck ? "check" : "playing";
 }
 
 // Last played move at the cursor, for board highlighting.

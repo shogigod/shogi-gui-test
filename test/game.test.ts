@@ -14,13 +14,16 @@ import {
   lastMove,
   loadKif,
   loadRecord,
+  perpetualCheckLoser,
   playMove,
+  repetition,
   redoMove,
   undoMove,
 } from "../src/game";
 import {
   allLegalMoves,
   applyMove,
+  dropMoves,
   HAND_ORDER,
   idx,
   initialPosition,
@@ -330,5 +333,98 @@ describe("loadRecord", () => {
   });
   it("rejects a record with no moves", () => {
     expect(() => loadRecord(parseKi2Game(""))).toThrow();
+  });
+});
+
+// Repetition: the same position (board, hands, turn) four times is
+// a draw, unless one side gave check on every one of its moves in
+// the cycle, in which case that side loses (perpetual check).
+describe("repetition", () => {
+  // Kings shuttle one square and back; the initial position recurs
+  // every four moves, so the fourth occurrence lands at move 12.
+  const shuttle = () => {
+    const pos = bare();
+    pos.board[idx(4, 8)] = { kind: "OU", color: "sente", promoted: false };
+    pos.board[idx(4, 0)] = { kind: "OU", color: "gote", promoted: false };
+    let game = { positions: [pos], played: [], cursor: 0 } as ReturnType<typeof createGame>;
+    const cycle: [number, number][] = [
+      [idx(4, 8), idx(4, 7)],
+      [idx(4, 0), idx(4, 1)],
+      [idx(4, 7), idx(4, 8)],
+      [idx(4, 1), idx(4, 0)],
+    ];
+    for (let round = 0; round < 3; round++) {
+      for (const [from, to] of cycle) {
+        game = playMove(game, { from, to, kind: "OU", promote: false })!;
+        expect(game).not.toBeNull();
+      }
+    }
+    return game;
+  };
+  it("fourth occurrence of the initial position is a draw", () => {
+    const game = shuttle();
+    expect(game.cursor).toBe(12);
+    expect(repetition(game)).toEqual({ type: "draw", occurrences: 4 });
+    expect(gameStatus(game)).toBe("repetition-draw");
+    expect(perpetualCheckLoser(game)).toBeNull();
+  });
+  it("third occurrence is not yet a draw, and the cursor bounds the line", () => {
+    const game = shuttle();
+    const atThird = jumpToMove(game, 8);
+    expect(repetition(atThird)).toEqual({ type: "none", occurrences: 3 });
+    expect(gameStatus(atThird)).toBe("playing");
+  });
+  it("perpetual check loses for the checking side", () => {
+    // Sente rook checks the gote king on the 1-file, king steps to
+    // the 2-file, rook follows with check, king returns: sente
+    // checks on every move of the four-move cycle.
+    const pos = bare();
+    pos.board[idx(0, 8)] = { kind: "OU", color: "sente", promoted: false };
+    pos.board[idx(8, 0)] = { kind: "OU", color: "gote", promoted: false };
+    pos.board[idx(7, 8)] = { kind: "HI", color: "sente", promoted: false };
+    let game = { positions: [pos], played: [], cursor: 0 } as ReturnType<typeof createGame>;
+    const cycle: [number, number, "OU" | "HI"][] = [
+      [idx(7, 8), idx(8, 8), "HI"],
+      [idx(8, 0), idx(7, 0), "OU"],
+      [idx(8, 8), idx(7, 8), "HI"],
+      [idx(7, 0), idx(8, 0), "OU"],
+    ];
+    for (let round = 0; round < 3; round++) {
+      for (const [from, to, kind] of cycle) {
+        game = playMove(game, { from, to, kind, promote: false })!;
+        expect(game).not.toBeNull();
+      }
+    }
+    expect(repetition(game)).toEqual({
+      type: "perpetual-check",
+      occurrences: 4,
+      loser: "sente",
+    });
+    expect(gameStatus(game)).toBe("perpetual-check");
+    expect(perpetualCheckLoser(game)).toBe("sente");
+  });
+});
+
+// Uchifuzume: a pawn drop that checkmates is illegal, while the
+// same mating drop with another piece is legal. Adjudication is
+// the library's; the GUI must surface it in input and validation.
+describe("uchifuzume", () => {
+  it("mating pawn drop is not a legal move, mating rook drop is", () => {
+    // Gote king 1一; sente golds 2三 and 3二 cover 1二, 2一, 2二,
+    // so a pawn dropped on 1二 would mate and is forbidden.
+    const pos = bare();
+    pos.board[idx(8, 0)] = { kind: "OU", color: "gote", promoted: false };
+    pos.board[idx(4, 8)] = { kind: "OU", color: "sente", promoted: false };
+    pos.board[idx(7, 2)] = { kind: "KI", color: "sente", promoted: false };
+    pos.board[idx(6, 1)] = { kind: "KI", color: "sente", promoted: false };
+    pos.hands.sente = { FU: 1, HI: 1 };
+    expect(isInCheck(pos, "gote")).toBe(false);
+    expect(dropMoves(pos, "FU").some((move) => move.to === idx(8, 1))).toBe(false);
+    const game = { positions: [pos], played: [], cursor: 0 };
+    expect(playMove(game, { from: null, to: idx(8, 1), kind: "FU", promote: false })).toBeNull();
+    // A rook dropped on the same square mates legally.
+    const mated = playMove(game, { from: null, to: idx(8, 1), kind: "HI", promote: false });
+    expect(mated).not.toBeNull();
+    expect(gameStatus(mated!)).toBe("checkmate");
   });
 });
