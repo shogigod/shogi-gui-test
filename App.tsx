@@ -1,6 +1,7 @@
 // Shogi board GUI: one React Native codebase for every platform.
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { advanceClock, createClock, formatClock, type GameClock } from "./src/clock";
 import {
   createGame,
   currentPosition,
@@ -19,23 +20,47 @@ import {
   PIECE_LABEL,
   squareName,
   type BaseKind,
+  type Color,
   type Move,
 } from "./src/shogi";
+import {
+  displayFiles,
+  displayRanks,
+  displaySquares,
+  farColor,
+  pieceUpsideDown,
+  type Orientation,
+} from "./src/view";
 
 type Selection =
   | { type: "square"; square: number }
   | { type: "hand"; kind: Exclude<BaseKind, "OU"> }
   | null;
 
-// Root component with board, hands, move input, and history.
+// Root component with board, komadai, clock, move input, and history.
 export default function App(): React.JSX.Element {
   const [game, setGame] = useState<Game>(createGame);
   const [selection, setSelection] = useState<Selection>(null);
   const [pending, setPending] = useState<Move[] | null>(null);
+  const [orientation, setOrientation] = useState<Orientation>("sente");
+  const [clock, setClock] = useState<GameClock>(() => createClock(Date.now()));
   const position = currentPosition(game);
   const status = gameStatus(game);
   const last = lastMove(game);
   const over = status === "checkmate" || status === "no-legal-moves";
+
+  // Tick the elapsed clock for the side to move; stop at game end.
+  useEffect(() => {
+    const timer = setInterval(
+      () => setClock((c) => advanceClock(c, Date.now(), over ? null : position.turn)),
+      250,
+    );
+    return () => clearInterval(timer);
+  }, [over, position.turn]);
+
+  // Charge time up to now to the current side before the turn changes.
+  const settleClock = (): void =>
+    setClock((c) => advanceClock(c, Date.now(), over ? null : position.turn));
 
   // Legal targets for the current selection.
   const targets = useMemo<Move[]>(() => {
@@ -47,6 +72,7 @@ export default function App(): React.JSX.Element {
 
   // Commit a chosen move through validated game state.
   const commit = (move: Move): void => {
+    settleClock();
     const next = playMove(game, move);
     if (next) setGame(next);
     setSelection(null);
@@ -64,37 +90,59 @@ export default function App(): React.JSX.Element {
 
   // Clear transient input state after history navigation.
   const navigate = (next: Game): void => {
+    settleClock();
     setGame(next);
     setSelection(null);
     setPending(null);
   };
 
-  // Render one hand row in canonical order.
-  const handRow = (color: "sente" | "gote"): React.JSX.Element => (
-    <View style={styles.handRow}>
-      <Text style={styles.handLabel}>{color === "sente" ? "☗" : "☖"}</Text>
-      {HAND_ORDER.filter((kind) => position.hands[color][kind]).map((kind) => {
-        const count = position.hands[color][kind] ?? 0;
-        return (
-          <Pressable
-            key={kind}
-            disabled={position.turn !== color || over}
-            accessibilityLabel={`${color} hand ${PIECE_LABEL[kind]} ${count}`}
-            onPress={() => setSelection({ type: "hand", kind })}
-            style={[
-              styles.handPiece,
-              selection?.type === "hand" && selection.kind === kind ? styles.selected : null,
-            ]}
-          >
-            <Text style={styles.pieceText}>
-              {PIECE_LABEL[kind]}
-              {count > 1 ? count : ""}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
+  // Start over: fresh game and clock, viewpoint kept.
+  const reset = (): void => {
+    setGame(createGame());
+    setClock(createClock(Date.now()));
+    setSelection(null);
+    setPending(null);
+  };
+
+  // Render one komadai (hand-piece stand) with that side's clock.
+  const komadai = (color: Color): React.JSX.Element => {
+    const kinds = HAND_ORDER.filter((kind) => position.hands[color][kind]);
+    const active = position.turn === color && !over;
+    return (
+      <View style={[styles.komadai, active ? styles.komadaiActive : null]}>
+        <Text style={styles.handLabel}>{color === "sente" ? "☗" : "☖"}</Text>
+        <Text style={[styles.clock, active ? styles.clockActive : null]}>
+          {formatClock(color === "sente" ? clock.senteMs : clock.goteMs)}
+        </Text>
+        {kinds.length === 0 ? <Text style={styles.noHand}>持ち駒なし</Text> : null}
+        {kinds.map((kind) => {
+          const count = position.hands[color][kind] ?? 0;
+          return (
+            <Pressable
+              key={kind}
+              disabled={position.turn !== color || over}
+              accessibilityLabel={`${color} hand ${PIECE_LABEL[kind]} ${count}`}
+              onPress={() => setSelection({ type: "hand", kind })}
+              style={[
+                styles.handPiece,
+                selection?.type === "hand" && selection.kind === kind ? styles.selected : null,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.pieceText,
+                  pieceUpsideDown(color, orientation) ? styles.upsideDown : null,
+                ]}
+              >
+                {PIECE_LABEL[kind]}
+                {count > 1 ? count : ""}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    );
+  };
 
   // Status line: turn, check, or game end.
   const statusText = over
@@ -107,42 +155,56 @@ export default function App(): React.JSX.Element {
       <Text style={styles.status}>
         {statusText} · {game.cursor} moves
       </Text>
-      {handRow("gote")}
+      {komadai(farColor(orientation))}
       <View style={styles.coordRow}>
-        {[9, 8, 7, 6, 5, 4, 3, 2, 1].map((file) => (
+        {displayFiles(orientation).map((file) => (
           <Text key={file} style={styles.coord}>
             {file}
           </Text>
         ))}
       </View>
-      <View style={styles.board}>
-        {position.board.map((piece, square) => (
-          <Pressable
-            key={square}
-            accessibilityLabel={`${squareName(square)}${piece ? ` ${pieceLabel(piece)}` : ""}`}
-            onPress={() => onSquare(square)}
-            style={[
-              styles.square,
-              last && (last.to === square || last.from === square) ? styles.lastMove : null,
-              selection?.type === "square" && selection.square === square ? styles.selected : null,
-              targets.some((m) => m.to === square) ? styles.target : null,
-            ]}
-          >
-            {piece ? (
-              <Text
+      <View style={styles.boardRow}>
+        <View style={styles.board}>
+          {displaySquares(orientation).map((square) => {
+            const piece = position.board[square];
+            return (
+              <Pressable
+                key={square}
+                accessibilityLabel={`${squareName(square)}${piece ? ` ${pieceLabel(piece)}` : ""}`}
+                onPress={() => onSquare(square)}
                 style={[
-                  styles.pieceText,
-                  piece.color === "gote" ? styles.gotePiece : null,
-                  piece.promoted ? styles.promoted : null,
+                  styles.square,
+                  last && (last.to === square || last.from === square) ? styles.lastMove : null,
+                  selection?.type === "square" && selection.square === square
+                    ? styles.selected
+                    : null,
+                  targets.some((m) => m.to === square) ? styles.target : null,
                 ]}
               >
-                {pieceLabel(piece)}
-              </Text>
-            ) : null}
-          </Pressable>
-        ))}
+                {piece ? (
+                  <Text
+                    style={[
+                      styles.pieceText,
+                      pieceUpsideDown(piece.color, orientation) ? styles.upsideDown : null,
+                      piece.promoted ? styles.promoted : null,
+                    ]}
+                  >
+                    {pieceLabel(piece)}
+                  </Text>
+                ) : null}
+              </Pressable>
+            );
+          })}
+        </View>
+        <View style={styles.rankColumn}>
+          {displayRanks(orientation).map((rank) => (
+            <Text key={rank} style={styles.rank}>
+              {rank}
+            </Text>
+          ))}
+        </View>
       </View>
-      {handRow("sente")}
+      {komadai(orientation)}
       {pending ? (
         <View style={styles.choiceRow}>
           <Text style={styles.status}>Promote?</Text>
@@ -172,7 +234,14 @@ export default function App(): React.JSX.Element {
         >
           <Text style={styles.buttonText}>Redo</Text>
         </Pressable>
-        <Pressable onPress={() => navigate(createGame())} style={styles.button}>
+        <Pressable
+          accessibilityLabel="Flip board"
+          onPress={() => setOrientation(farColor(orientation))}
+          style={styles.button}
+        >
+          <Text style={styles.buttonText}>Flip</Text>
+        </Pressable>
+        <Pressable onPress={reset} style={styles.button}>
           <Text style={styles.buttonText}>Reset</Text>
         </Pressable>
       </View>
@@ -197,6 +266,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
   },
   coord: { width: "11.111%", textAlign: "center", fontSize: 12 },
+  boardRow: { flexDirection: "row", alignItems: "stretch", gap: 4 },
   board: {
     width: "min(92vw, 540px)" as unknown as number,
     aspectRatio: 1,
@@ -206,6 +276,8 @@ const styles = StyleSheet.create({
     borderColor: "#333",
     backgroundColor: "#f0d9a8",
   },
+  rankColumn: { justifyContent: "space-around" },
+  rank: { fontSize: 12, textAlign: "center" },
   square: {
     width: "11.111%",
     height: "11.111%",
@@ -218,10 +290,25 @@ const styles = StyleSheet.create({
   target: { backgroundColor: "#a5d6a7" },
   lastMove: { backgroundColor: "#ffe082" },
   pieceText: { fontSize: 20 },
-  gotePiece: { transform: [{ rotate: "180deg" }] },
+  upsideDown: { transform: [{ rotate: "180deg" }] },
   promoted: { color: "#b71c1c" },
-  handRow: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36 },
+  komadai: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 44,
+    minWidth: 240,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: "#8a6d3b",
+    backgroundColor: "#e8cf9f",
+  },
+  komadaiActive: { borderWidth: 2, borderColor: "#333" },
   handLabel: { fontSize: 18 },
+  clock: { fontSize: 16, fontVariant: ["tabular-nums"] },
+  clockActive: { fontWeight: "bold" },
+  noHand: { fontSize: 14, color: "#666" },
   handPiece: { paddingHorizontal: 8, paddingVertical: 4, borderWidth: 1, borderColor: "#8a6d3b" },
   choiceRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   button: { paddingHorizontal: 16, paddingVertical: 8, backgroundColor: "#333", borderRadius: 6 },

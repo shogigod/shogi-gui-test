@@ -5,9 +5,11 @@
 A shogi board GUI written in React Native, aiming at a single codebase
 for Web, iOS, Android, macOS, Windows, and GNU/Linux.
 
-Current state: board display with file coordinates, hand pieces in
-canonical order, legal-move input with promotion choice, validated
-play with undo/redo, move list, last-move highlighting, check and
+Current state: board display with file and rank coordinates, board
+flip between sente and gote viewpoints, komadai (hand-piece stands)
+with hand pieces in canonical order, an elapsed thinking-time clock
+per side, legal-move input with promotion choice, validated play
+with undo/redo, move list, last-move highlighting, check and
 checkmate/no-legal-moves status, and reset. Move generation is a
 minimal duplicated
 subset; full rules adjudication belongs to
@@ -16,7 +18,8 @@ Uchifuzume (pawn-drop mate) is not adjudicated here yet.
 
 Undefined yet: the desktop (macOS/Windows/GNU/Linux) React Native
 runtime choice, engine (USI) integration, kifu import/export,
-and packaging per platform.
+packaging per platform, and any time control (main time, byoyomi,
+increment) beyond elapsed thinking time.
 
 ## Development
 
