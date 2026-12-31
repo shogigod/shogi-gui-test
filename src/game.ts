@@ -38,16 +38,7 @@ export function createGame(): Game {
 // Parsing is shogi-js-test's KIF processing; every move is applied
 // through the same validated path as hand input. Throws on bad KIF.
 export function loadKif(text: string): Game {
-  // Glue: live.shogi.or.jp writes 同　歩 with a fullwidth space after
-  // 同 and a numbered termination line, both of which the pinned
-  // library parser rejects; normalise them away before parsing.
-  const normalised = text
-    .replace(/同　/g, "同")
-    .replace(
-      /^\s*\d+\s+(投了|詰み|切れ負け|反則勝ち|反則負け|千日手|持将棋|入玉勝ち|不戦勝|不戦敗).*$/gm,
-      "",
-    );
-  return loadRecord(parseKifGame(normalised));
+  return loadRecord(parseKifGame(text));
 }
 
 // Load a parsed library record as a replayable game at move 0.

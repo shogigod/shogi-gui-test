@@ -198,8 +198,8 @@ importers:
         specifier: ^0.22.0
         version: 0.22.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react-native@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       shogi-js-test:
-        specifier: github:shogigod/shogi-js-test#796a22686f2bdd3cbd236e689f5770670c0683b79b356917f6363a259542b7f5
-        version: git+https://github.com/shogigod/shogi-js-test.git#796a22686f2bdd3cbd236e689f5770670c0683b79b356917f6363a259542b7f5
+        specifier: github:shogigod/shogi-js-test#0c1a7eda007bee2c6cce67ff9ee52a4ed385e8218094f5ba8dd242f57c3d3919
+        version: git+https://github.com/shogigod/shogi-js-test.git#0c1a7eda007bee2c6cce67ff9ee52a4ed385e8218094f5ba8dd242f57c3d3919
     devDependencies:
       '@react-native/babel-preset':
         specifier: ^0.89.1
@@ -2442,8 +2442,8 @@ packages:
     resolution: {integrity: sha512-sQ6hnTp4V2/qmAV5HniaAkzIuAO6BmdVkf4V98XJEXNP8PMDf5OLyPBGyia3cXuL24QSD3moZ36UFV3FgUyPZA==}
     engines: {node: '>= 0.4'}
 
-  shogi-js-test@git+https://github.com/shogigod/shogi-js-test.git#796a22686f2bdd3cbd236e689f5770670c0683b79b356917f6363a259542b7f5:
-    resolution: {commit: 796a22686f2bdd3cbd236e689f5770670c0683b79b356917f6363a259542b7f5, repo: https://github.com/shogigod/shogi-js-test.git, type: git}
+  shogi-js-test@git+https://github.com/shogigod/shogi-js-test.git#0c1a7eda007bee2c6cce67ff9ee52a4ed385e8218094f5ba8dd242f57c3d3919:
+    resolution: {commit: 0c1a7eda007bee2c6cce67ff9ee52a4ed385e8218094f5ba8dd242f57c3d3919, repo: https://github.com/shogigod/shogi-js-test.git, type: git}
     version: 0.0.0
     engines: {node: '>=20.9'}
 
@@ -4977,7 +4977,7 @@ snapshots:
 
   shell-quote@1.12.1: {}
 
-  shogi-js-test@git+https://github.com/shogigod/shogi-js-test.git#796a22686f2bdd3cbd236e689f5770670c0683b79b356917f6363a259542b7f5: {}
+  shogi-js-test@git+https://github.com/shogigod/shogi-js-test.git#0c1a7eda007bee2c6cce67ff9ee52a4ed385e8218094f5ba8dd242f57c3d3919: {}
 
   sisteransi@1.0.5: {}
 
