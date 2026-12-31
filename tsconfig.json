@@ -11,5 +11,5 @@
     "forceConsistentCasingInFileNames": true,
     "types": ["react", "react-native"]
   },
-  "include": ["App.tsx", "src", "test"]
+  "include": ["App.tsx", "src", "test", "web", "vite.config.ts"]
 }

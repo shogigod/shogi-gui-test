@@ -5,6 +5,8 @@
 A shogi board GUI written in React Native, aiming at a single codebase
 for Web, iOS, Android, macOS, Windows, and GNU/Linux.
 
+Web build: https://shogigod.github.io/shogi-gui-test/
+
 Current state: board display with file and rank coordinates, board
 flip between sente and gote viewpoints, komadai (hand-piece stands)
 with hand pieces in canonical order and each side's hand surplus
@@ -30,6 +32,7 @@ increment) beyond elapsed thinking time.
 pnpm install
 pnpm exec nx check
 pnpm exec nx test
+pnpm exec nx build-web
 ```
 
 ## License

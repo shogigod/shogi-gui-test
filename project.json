@@ -1,15 +1,30 @@
 {
   "name": "shogi-gui-test",
   "targets": {
-    "typecheck": { "command": "tsc --noEmit" },
-    "lint": { "command": "oxlint App.tsx src test" },
-    "format": { "command": "oxfmt App.tsx src test" },
-    "format-check": { "command": "oxfmt --check App.tsx src test" },
-    "check-exports": { "command": "knip" },
-    "test": { "command": "vitest run" },
+    "typecheck": {
+      "command": "tsc --noEmit"
+    },
+    "lint": {
+      "command": "oxlint App.tsx src test web vite.config.ts"
+    },
+    "format": {
+      "command": "oxfmt App.tsx src test web vite.config.ts"
+    },
+    "format-check": {
+      "command": "oxfmt --check App.tsx src test web vite.config.ts"
+    },
+    "check-exports": {
+      "command": "knip"
+    },
+    "test": {
+      "command": "vitest run"
+    },
     "check": {
       "command": "echo check-ok",
       "dependsOn": ["typecheck", "lint", "format-check"]
+    },
+    "build-web": {
+      "command": "vite build"
     }
   }
 }
