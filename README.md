@@ -40,6 +40,14 @@ pnpm exec nx test
 pnpm exec nx build-web
 ```
 
+## Piece images
+
+The piece images in `assets/pieces/` are the hitomoji (one-kanji)
+set from [Shogi Images](https://sunfish-shogi.github.io/shogi-images/),
+dedicated to the public domain under CC0. The gote assets are
+already drawn rotated 180 degrees; sente's king uses the 玉 variant
+and gote's king the 王 variant.
+
 ## License
 
-MIT
+MIT (code); CC0 (piece images)

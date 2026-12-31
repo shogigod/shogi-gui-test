@@ -1,6 +1,15 @@
 // Shogi board GUI: one React Native codebase for every platform.
 import React, { useEffect, useMemo, useState } from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  Image,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { advanceClock, createClock, formatClock, startClock, type GameClock } from "./src/clock";
 import {
   checkedKingSquare,
@@ -44,14 +53,8 @@ import {
   kifPanelOpenAfterLoad,
   toggleKifPanel,
 } from "./src/kif-panel";
-import {
-  displayFiles,
-  displayRanks,
-  displaySquares,
-  farColor,
-  pieceUpsideDown,
-  type Orientation,
-} from "./src/view";
+import { pieceImageRotated, pieceImageSource } from "./src/piece-images";
+import { displayFiles, displayRanks, displaySquares, farColor, type Orientation } from "./src/view";
 
 type Selection =
   | { type: "square"; square: number }
@@ -222,15 +225,15 @@ export default function App({ initialGame }: { initialGame?: Game } = {}): React
                 selection?.type === "hand" && selection.kind === kind ? styles.selected : null,
               ]}
             >
-              <Text
+              <Image
+                source={pieceImageSource({ kind, color, promoted: false })}
+                resizeMode="contain"
                 style={[
-                  styles.pieceText,
-                  pieceUpsideDown(color, orientation) ? styles.upsideDown : null,
+                  styles.handPieceImage,
+                  pieceImageRotated(orientation) ? styles.upsideDown : null,
                 ]}
-              >
-                {PIECE_LABEL[kind]}
-                {count > 1 ? count : ""}
-              </Text>
+              />
+              {count > 1 ? <Text style={styles.handCount}>{count}</Text> : null}
             </Pressable>
           );
         })}
@@ -283,15 +286,14 @@ export default function App({ initialGame }: { initialGame?: Game } = {}): React
                 ]}
               >
                 {piece ? (
-                  <Text
+                  <Image
+                    source={pieceImageSource(piece)}
+                    resizeMode="contain"
                     style={[
-                      styles.pieceText,
-                      pieceUpsideDown(piece.color, orientation) ? styles.upsideDown : null,
-                      piece.promoted ? styles.promoted : null,
+                      styles.pieceImage,
+                      pieceImageRotated(orientation) ? styles.upsideDown : null,
                     ]}
-                  >
-                    {pieceLabel(piece)}
-                  </Text>
+                  />
                 ) : null}
               </Pressable>
             );
@@ -472,9 +474,10 @@ const styles = StyleSheet.create({
   checkedKing: { backgroundColor: "#ef9a9a", borderWidth: 2, borderColor: "#b71c1c" },
   target: { backgroundColor: "#a5d6a7" },
   lastMove: { backgroundColor: "#ffe082" },
-  pieceText: { fontSize: 20 },
+  pieceImage: { width: "94%", height: "94%" },
+  handPieceImage: { width: 34, height: 36 },
+  handCount: { fontSize: 14, fontWeight: "bold" },
   upsideDown: { transform: [{ rotate: "180deg" }] },
-  promoted: { color: "#b71c1c" },
   komadai: {
     flexDirection: "row",
     alignItems: "center",
@@ -493,7 +496,14 @@ const styles = StyleSheet.create({
   clock: { fontSize: 16, fontVariant: ["tabular-nums"] },
   clockActive: { fontWeight: "bold" },
   noHand: { fontSize: 14, color: "#666" },
-  handPiece: { paddingHorizontal: 8, paddingVertical: 4, borderWidth: 1, borderColor: "#8a6d3b" },
+  handPiece: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+    borderWidth: 1,
+    borderColor: "#8a6d3b",
+  },
   choiceRow: {
     width: COLUMN_WIDTH,
     flexDirection: "row",
