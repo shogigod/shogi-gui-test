@@ -5,8 +5,11 @@
 A shogi board GUI written in React Native, aiming at a single codebase
 for Web, iOS, Android, macOS, Windows, and GNU/Linux.
 
-Current state: board display, hand pieces, legal-move input with
-promotion choice, and reset. Move generation is a minimal duplicated
+Current state: board display with file coordinates, hand pieces in
+canonical order, legal-move input with promotion choice, validated
+play with undo/redo, move list, last-move highlighting, check and
+checkmate/no-legal-moves status, and reset. Move generation is a
+minimal duplicated
 subset; full rules adjudication belongs to
 [shogi-js-test](https://github.com/shogigod/shogi-js-test).
 Uchifuzume (pawn-drop mate) is not adjudicated here yet.

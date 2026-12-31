@@ -3,7 +3,7 @@
 // deliberately duplicated minimal subset so the GUI can accept input
 // before that library is consumable. Uchifuzume is not adjudicated here.
 
-type Color = "sente" | "gote";
+export type Color = "sente" | "gote";
 export type BaseKind = "FU" | "KY" | "KE" | "GI" | "KI" | "KA" | "HI" | "OU";
 export interface Piece {
   kind: BaseKind;
@@ -286,3 +286,32 @@ const PROMOTED_LABEL: Partial<Record<BaseKind, string>> = {
 };
 export const pieceLabel = (p: Piece): string =>
   p.promoted ? (PROMOTED_LABEL[p.kind] ?? PIECE_LABEL[p.kind]) : PIECE_LABEL[p.kind];
+
+// Whether the given color's king is currently attacked.
+export function isInCheck(pos: Position, color: Color): boolean {
+  const king = pos.board.findIndex((p) => p?.kind === "OU" && p.color === color);
+  return king >= 0 && attacked(pos, king, opponent(color));
+}
+
+// Canonical hand display order, strongest first.
+export const HAND_ORDER: Exclude<BaseKind, "OU">[] = ["HI", "KA", "KI", "GI", "KE", "KY", "FU"];
+
+// Rank kanji for square names, rank 1 first.
+const RANK_KANJI = ["一", "二", "三", "四", "五", "六", "七", "八", "九"];
+
+// Square name in file-rank form, e.g. 7六 for file 7 rank 6.
+export function squareName(square: number): string {
+  const [x, y] = xy(square);
+  return `${9 - x}${RANK_KANJI[y]}`;
+}
+
+// Move label from the position before the move, e.g. ☗7六歩 or ☖8四歩打.
+export function moveLabel(pos: Position, move: Move): string {
+  const mark = pos.turn === "sente" ? "☗" : "☖";
+  const piece =
+    move.from === null
+      ? PIECE_LABEL[move.kind]
+      : pieceLabel(pos.board[move.from] ?? { kind: move.kind, color: pos.turn, promoted: false });
+  const suffix = move.from === null ? "打" : move.promote ? "成" : "";
+  return `${mark}${squareName(move.to)}${piece}${suffix}`;
+}
