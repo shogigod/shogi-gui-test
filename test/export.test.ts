@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { parseKifGame } from "shogi-js-test";
 import { createGame, loadKif, playMove } from "../src/game";
-import { downloadText, exportKif } from "../src/export";
+import { copyText, downloadText, exportKif } from "../src/export";
 import { idx } from "../src/shogi";
 
 function playedTwoMoves() {
@@ -40,8 +40,12 @@ describe("KIF export", () => {
   });
 });
 
-describe("download", () => {
+describe("download and copy", () => {
   it("is unavailable outside a web document", () => {
     expect(downloadText("test.kif", "#KIF version=2.0 encoding=UTF-8\n")).toBe(false);
+  });
+
+  it("copy is unavailable without a clipboard", () => {
+    expect(copyText("#KIF version=2.0 encoding=UTF-8\n")).toBe(false);
   });
 });

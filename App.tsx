@@ -56,7 +56,7 @@ import {
   toggleKifPanel,
 } from "./src/kif-panel";
 import { pieceImageRotated, pieceImageSource } from "./src/piece-images";
-import { downloadText, exportKif } from "./src/export";
+import { copyText, downloadText, exportKif } from "./src/export";
 import { displayFiles, displayRanks, displaySquares, farColor, type Orientation } from "./src/view";
 import { useUsiAi, type AiOptions } from "./src/use-ai";
 import type { AppMode } from "./src/mode";
@@ -265,6 +265,15 @@ export default function App({
     setKifError(null);
   };
 
+  // Copy the KIF record to the clipboard; copying is web-only.
+  const copyCurrentKif = (): void => {
+    if (!copyText(exportKif(game))) {
+      setKifError("KIF copy is web-only");
+      return;
+    }
+    setKifError(null);
+  };
+
   // Render one komadai (hand-piece stand) with that side's clock.
   const komadai = (color: Color): React.JSX.Element => {
     const kinds = HAND_ORDER.filter((kind) => position.hands[color][kind]);
@@ -341,7 +350,7 @@ export default function App({
       <Text style={styles.status}>
         {viewer ? statusText : `${statusText} · ${game.cursor}/${game.played.length} moves`}
       </Text>
-      {aiText ? <Text style={styles.status}>{aiText}</Text> : null}
+      {ai ? <Text style={styles.status}>{aiText ?? "\u00A0"}</Text> : null}
       {komadai(farColor(orientation))}
       <View style={styles.coordRow}>
         {displayFiles(orientation).map((file) => (
@@ -529,6 +538,13 @@ export default function App({
                 >
                   <Text style={styles.buttonText}>Export KIF</Text>
                 </Pressable>
+                <Pressable
+                  accessibilityLabel="Copy KIF"
+                  onPress={copyCurrentKif}
+                  style={styles.button}
+                >
+                  <Text style={styles.buttonText}>Copy KIF</Text>
+                </Pressable>
               </View>
             ) : null}
           </View>
@@ -586,6 +602,8 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 8,
     backgroundColor: "#faf6ee",
+    // Rapid board and button taps must not select UI text.
+    userSelect: "none",
   },
   status: { width: COLUMN_WIDTH, textAlign: "center", fontSize: 16 },
   coordRow: {

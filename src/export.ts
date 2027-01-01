@@ -39,3 +39,17 @@ export function downloadText(filename: string, text: string): boolean {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   return true;
 }
+
+// Copy text to the clipboard on web; false elsewhere or when the
+// clipboard is unavailable.
+export function copyText(text: string): boolean {
+  if (
+    typeof navigator === "undefined" ||
+    !navigator.clipboard ||
+    typeof navigator.clipboard.writeText !== "function"
+  ) {
+    return false;
+  }
+  void navigator.clipboard.writeText(text).catch(() => {});
+  return true;
+}
