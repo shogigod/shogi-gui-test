@@ -1,5 +1,5 @@
 {
-  "name": "shogi-gui-test",
+  "name": "shogigod-gui",
   "version": "0.0.0",
   "private": true,
   "main": "index.js",

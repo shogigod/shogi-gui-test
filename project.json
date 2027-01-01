@@ -1,5 +1,5 @@
 {
-  "name": "shogi-gui-test",
+  "name": "shogigod-gui",
   "targets": {
     "typecheck": {
       "command": "tsc --noEmit"

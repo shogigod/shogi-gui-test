@@ -1,11 +1,11 @@
-# shogi-gui-test
+# shogigod-gui
 
 [WIP] Shogi GUI for Web, iOS, Android, macOS, Windows, and GNU/Linux
 
 A shogi board GUI written in React Native, aiming at a single codebase
 for Web, iOS, Android, macOS, Windows, and GNU/Linux.
 
-Web build: https://shogigod.github.io/shogi-gui-test/
+Web build: https://shogigod.github.io/shogigod-gui/
 
 Current state: board display with file and rank coordinates, board
 flip between sente and gote viewpoints, komadai (hand-piece stands)
