@@ -3,7 +3,7 @@
 // the shared board from shogigod-gui.
 import React, { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native-web";
-import BookApp from "./BookApp";
+import App from "../App";
 
 const COLUMN_WIDTH = "min(92vw, 540px)" as unknown as number;
 
@@ -41,7 +41,7 @@ export default function BookDemo(): React.JSX.Element {
     return (
       <View style={styles.root}>
         <Text style={styles.title}>shogigod book viewer</Text>
-        <BookApp bookText={loaded} />
+        <App bookText={loaded} />
         <Pressable
           accessibilityLabel="Load another book"
           onPress={() => setLoaded(null)}
