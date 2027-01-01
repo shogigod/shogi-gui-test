@@ -696,7 +696,7 @@ export default function App({
       </View>
       {inBook ? (
         <ScrollView style={styles.moveList}>
-          {bookPath!.map((node, i) => (
+          {bookPath!.map((_, i) => (
             <Pressable
               key={i}
               accessibilityLabel={`Back to book position ${i}`}
