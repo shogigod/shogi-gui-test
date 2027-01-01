@@ -90,7 +90,7 @@ export default function App({
   interactive?: boolean;
 } = {}): React.JSX.Element {
   const viewer = mode === "viewer";
-  const interactive = interactiveProp && !viewer ? true : interactiveProp;
+  const interactive = interactiveProp;
   const [game, setGame] = useState<Game>(() => initialGame ?? createGame());
   const [selection, setSelection] = useState<Selection>(null);
   const [pending, setPending] = useState<Move[] | null>(null);
@@ -188,7 +188,7 @@ export default function App({
   // Handle a board square tap. Tapping the selected square again
   // clears the selection instead of reselecting the same piece.
   const onSquare = (square: number): void => {
-    if (!interactiveProp) return;
+    if (!interactive) return;
     if (selection?.type === "square" && selection.square === square) {
       setSelection(null);
       setPending(null);
@@ -300,13 +300,14 @@ export default function App({
               key={kind}
               disabled={position.turn !== color || over}
               accessibilityLabel={`${color} hand ${PIECE_LABEL[kind]} ${count}`}
-              onPress={() =>
+              onPress={() => {
+                if (!interactive) return;
                 setSelection(
                   selection?.type === "hand" && selection.kind === kind
                     ? null
                     : { type: "hand", kind },
-                )
-              }
+                );
+              }}
               style={[
                 styles.handPiece,
                 selection?.type === "hand" && selection.kind === kind ? styles.selected : null,
