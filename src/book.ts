@@ -1,11 +1,14 @@
-// YaneuraOu DB2016 text book format (*.db) parsing.
-// Format: the header line "#YANEURAOU-DB2016 1.00", optional "#" meta
-// lines such as "# NOE:N", then per position one "sfen <SFEN>" line
-// followed by candidate move lines "<move> [<reply>|none] <score>
-// <depth> <count>". The reply field is the four-token book-test
-// variant when absent. Sources: the YaneuraOu DB2016 format
-// documentation, https://yaneuraou.yaneu.com/2016/02/05/standard-shogi-book-format/
-// and the YaneuraOu wiki page 定跡の作成.
+// YaneuraOu DB2016 text book format (*.db) parsing, as written by
+// ShogiHome's book editor. Format: the header line
+// "#YANEURAOU-DB2016 1.00", optional "#" meta lines such as
+// "# NOE:N", then per position one "sfen <SFEN>" line followed by
+// candidate move lines "<move> [<reply>|none] <score>|none
+// <depth>|none <count>|none". Candidates are unvalued ("none") in a
+// hand-made book; their file order is the preference order. Sources:
+// the YaneuraOu DB2016 format documentation,
+// https://yaneuraou.yaneu.com/2016/02/05/standard-shogi-book-format/,
+// the YaneuraOu wiki page 定跡の作成, and ShogiHome's
+// src/background/book/yaneuraou.ts.
 import { applyMove, formatSfen, parseSfen, parseUsiMove } from "shogi-js-test";
 import { fromLib, moveFromLib, moveLabel, moveToUsi } from "./shogi";
 
@@ -91,7 +94,8 @@ export function parseBookDb(text: string): BookResult {
 }
 
 // One candidate move line: five tokens with a reply ("none" allowed)
-// or four tokens in the reply-less form.
+// or four tokens in the reply-less form. Score, depth, and count are
+// integers or the literal "none" (registered without a value).
 function parseBookMove(line: string): { ok: true; value: BookMove } | { ok: false; error: string } {
   const tokens = line.split(/\s+/);
   if (tokens.length !== 4 && tokens.length !== 5) {
@@ -107,17 +111,17 @@ function parseBookMove(line: string): { ok: true; value: BookMove } | { ok: fals
   } else {
     rest = [second!, score!, depth!];
   }
-  if (!rest.every((token) => INTEGER.test(token))) {
-    return { ok: false, error: "score, depth, and count must be integers" };
+  if (!rest.every((token) => token === "none" || INTEGER.test(token))) {
+    return { ok: false, error: "score, depth, and count must be integers or none" };
   }
   return {
     ok: true,
     value: {
       usi,
       reply,
-      score: Number(rest[0]),
-      depth: Number(rest[1]),
-      count: Number(rest[2]),
+      score: rest[0] === "none" ? 0 : Number(rest[0]),
+      depth: rest[1] === "none" ? 0 : Number(rest[1]),
+      count: rest[2] === "none" ? 0 : Number(rest[2]),
     },
   };
 }
@@ -159,7 +163,12 @@ export function buildBookTree(book: Book): BookTree {
   for (const entry of book.entries) {
     const position = parseSfen(entry.sfen);
     for (const move of entry.moves) {
-      const childKey = formatSfen(applyMove(position, parseUsiMove(move.usi)));
+      // Canonical position key: board, hands, and side to move (ply
+      // ignored), consistent with entry keys.
+      const childKey = formatSfen(applyMove(position, parseUsiMove(move.usi)))
+        .split(" ")
+        .slice(0, 3)
+        .join(" ");
       if (!parentOf.has(childKey)) {
         parentOf.set(childKey, { fromKey: entry.key, move });
       }
@@ -182,7 +191,7 @@ export function buildBookTree(book: Book): BookTree {
       const libMove = parseUsiMove(move.usi);
       const guiMove = moveFromLib(guiPosition, libMove);
       const childLibPosition = applyMove(libPosition, libMove);
-      const childKey = formatSfen(childLibPosition);
+      const childKey = formatSfen(childLibPosition).split(" ").slice(0, 3).join(" ");
       const text: BookMoveText = {
         ja: moveLabel(guiPosition, guiMove, lastGuiTo),
         en: moveToUsi(guiMove),

@@ -34,7 +34,6 @@ import {
   dropMoves,
   HAND_ORDER,
   moveFromLib,
-  moveLabel,
   movesFrom,
   pieceLabel,
   PIECE_LABEL,
@@ -51,6 +50,7 @@ import {
   STEP_FORWARD_LABEL,
 } from "./src/nav";
 import {
+  BOOK_TREE_INITIALLY_OPEN,
   KIF_PANEL_INITIALLY_OPEN,
   KIF_TEXTAREA_HEIGHT,
   KIF_TEXTAREA_ROWS,
@@ -59,7 +59,7 @@ import {
 } from "./src/kif-panel";
 import { pieceImageRotated, pieceImageSource } from "./src/piece-images";
 import { copyText, downloadText, exportKif, positionKeyOf } from "./src/export";
-import { buildBookTree, parseBookDb, type BookTree } from "./src/book";
+import { buildBookTree, parseBookDb, type BookNode, type BookTree } from "./src/book";
 import { BOOK_LANGS, BOOK_LANG_LABELS, type BookLang } from "./src/bookLangs";
 import { parseUsiMove as libParseUsiMove } from "shogi-js-test";
 import { useUsiAi, type AiOptions } from "./src/use-ai";
@@ -77,7 +77,7 @@ type Selection =
 // In "viewer" mode the host owns navigation and URL state: no clock,
 // no local history controls, and every committed move is reported.
 // Loading a DB2016 book enables candidate-move chips that follow the
-// game's current position. `clock: false` removes the game clock
+// game's current position plus a collapsible whole-book move tree. `clock: false` removes the game clock
 // entirely (hosts that browse positions rather than play). Every game
 // state change is reported through `onGameChange`.
 export default function App({
@@ -124,6 +124,7 @@ export default function App({
   const [kifError, setKifError] = useState<string | null>(null);
   const [kifPanelOpen, setKifPanelOpen] = useState(KIF_PANEL_INITIALLY_OPEN);
   const [book, setBook] = useState<BookTree | null>(null);
+  const [bookTreeOpen, setBookTreeOpen] = useState(BOOK_TREE_INITIALLY_OPEN);
   const [bookLang, setBookLang] = useState<BookLang>(bookLangProp ?? "en");
   const [langPickerOpen, setLangPickerOpen] = useState(false);
   const position = currentPosition(game);
@@ -255,6 +256,18 @@ export default function App({
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  // Jump to a book position: replay the tree path from the initial
+  // position through the validated play path.
+  const gotoBookPath = (usiMoves: string[]): void => {
+    let next = createGame();
+    for (const usi of usiMoves) {
+      const played = playMove(next, moveFromLib(currentPosition(next), libParseUsiMove(usi)));
+      if (!played) return;
+      next = played;
+    }
+    navigate(next);
+  };
+
   // Start over: fresh game and clock, viewpoint kept.
   const reset = (): void => {
     const fresh = createGame();
@@ -336,11 +349,34 @@ export default function App({
   // Book candidates for the game's current position, matched by
   // position identity (board, hands, side to move; ply ignored).
   const positionKey = positionKeyOf(game);
-  const bookEntry = book !== null ? (book.byKey.get(positionKey) ?? null) : null;
-  const bookCandidates = bookEntry?.moves ?? [];
-  // Best carries the artificial maximum value; bold marks it (several
-  // moves once transposition merges land).
-  const bestValue = bookCandidates.reduce((max, move) => Math.max(max, move.score), 0);
+  const bookNode = book !== null ? (book.nodesByKey.get(positionKey) ?? null) : null;
+  const bookCandidates = bookNode?.candidates ?? [];
+
+  // Book tree rows: every registered move, indented by ply. Each
+  // position expands once; transpositions repeat as leaf lines.
+  const bookTreeRows = useMemo(() => {
+    if (book === null) return [];
+    const rows: { depth: number; text: string; path: string[] }[] = [];
+    const expanded = new Set<string>();
+    const walk = (node: BookNode, depth: number, path: string[]): void => {
+      for (const candidate of node.candidates) {
+        const nextPath = [...path, candidate.move.usi];
+        rows.push({ depth, text: candidate.text[bookLang], path: nextPath });
+        const child = book.nodesByKey.get(candidate.childKey);
+        if (child !== undefined && !expanded.has(child.key)) {
+          expanded.add(child.key);
+          walk(child, depth + 1, nextPath);
+        }
+      }
+    };
+    for (const root of book.roots) {
+      if (!expanded.has(root.key)) {
+        expanded.add(root.key);
+        walk(root, 0, []);
+      }
+    }
+    return rows;
+  }, [book, bookLang]);
 
   // Promotion dialog: the two candidate piece images, promoted left.
   const promoteChoice = pending?.find((move) => move.promote) ?? null;
@@ -609,26 +645,57 @@ export default function App({
           <Text style={styles.buttonText}>Reset</Text>
         </Pressable>
       </View>
-      {bookEntry !== null && bookCandidates.length > 0 ? (
+      {bookNode !== null && bookCandidates.length > 0 ? (
         <View style={styles.bookList}>
-          {bookCandidates.map((move) => {
-            const guiMove = moveFromLib(position, libParseUsiMove(move.usi));
-            const prevGuiTo = game.cursor > 0 ? game.played[game.cursor - 1].move.to : null;
-            const text = bookLang === "ja" ? moveLabel(position, guiMove, prevGuiTo) : move.usi;
-            const best = move.score === bestValue && bestValue > 0;
+          {bookCandidates.map((candidate) => {
+            const guiMove = moveFromLib(position, libParseUsiMove(candidate.move.usi));
+            // The first candidate is the best; moves transposing to the
+            // same position share the mark.
+            const best = candidate.childKey === bookCandidates[0]!.childKey;
             return (
               <Pressable
-                key={move.usi}
-                accessibilityLabel={`Book move ${text}`}
+                key={candidate.move.usi}
+                accessibilityLabel={`Book move ${candidate.text[bookLang]}`}
                 onPress={() => commit(guiMove)}
                 style={[styles.moveChip, best ? styles.moveChipBest : null]}
               >
-                <Text style={[styles.moveChipText, best ? styles.moveChipBold : null]}>{text}</Text>
+                <Text style={[styles.moveChipText, best ? styles.moveChipBold : null]}>
+                  {candidate.text[bookLang]}
+                </Text>
               </Pressable>
             );
           })}
         </View>
       ) : null}
+      {book === null ? null : (
+        <View style={styles.bookPanel}>
+          <Pressable
+            accessibilityLabel="Toggle book tree"
+            accessibilityState={{ expanded: bookTreeOpen }}
+            onPress={() => setBookTreeOpen(!bookTreeOpen)}
+            style={styles.kifHeader}
+          >
+            <Text style={styles.kifHeaderText}>{bookTreeOpen ? "▾" : "▸"} Book</Text>
+          </Pressable>
+          {bookTreeOpen ? (
+            <ScrollView style={styles.bookTree}>
+              {bookTreeRows.map((row, index) => (
+                <Pressable
+                  key={index}
+                  accessibilityLabel={`Book tree ${row.path.join(" ")}`}
+                  onPress={() => gotoBookPath(row.path)}
+                  style={[styles.bookTreeRow, { paddingLeft: 8 + row.depth * 16 }]}
+                >
+                  <Text style={styles.bookTreeText}>
+                    {row.depth > 0 ? "└ " : ""}
+                    {row.text}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          ) : null}
+        </View>
+      )}
       <View style={styles.kifPanel}>
         <Pressable
           accessibilityLabel="Toggle KIF panel"
@@ -825,6 +892,14 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   bookList: { gap: 6 },
+  bookPanel: {
+    width: COLUMN_WIDTH,
+    borderWidth: 1,
+    borderColor: "#8a6d3b",
+  },
+  bookTree: { maxHeight: 260 },
+  bookTreeRow: { paddingVertical: 2, paddingHorizontal: 8 },
+  bookTreeText: { fontSize: 14 },
   moveChipBest: { backgroundColor: "#ffd54f" },
   moveChipText: { fontSize: 14 },
   moveChipBold: { fontWeight: "bold" },
