@@ -587,7 +587,7 @@ export default function App({
             <Text style={styles.buttonText}>{BOOK_LANG_LABELS[bookLang]}</Text>
           </Pressable>
         )}
-        <Pressable onPress={reset} style={styles.button}>
+        <Pressable accessibilityLabel="Reset game" onPress={reset} style={styles.button}>
           <Text style={styles.buttonText}>Reset</Text>
         </Pressable>
       </View>
