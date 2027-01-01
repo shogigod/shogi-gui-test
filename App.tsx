@@ -32,11 +32,9 @@ import {
 } from "./src/game";
 import {
   dropMoves,
-  fromLib,
   HAND_ORDER,
   moveFromLib,
   moveLabel,
-  moveToUsi,
   movesFrom,
   pieceLabel,
   PIECE_LABEL,
@@ -63,12 +61,7 @@ import { pieceImageRotated, pieceImageSource } from "./src/piece-images";
 import { copyText, downloadText, exportKif, positionKeyOf } from "./src/export";
 import { buildBookTree, parseBookDb, type BookTree } from "./src/book";
 import { BOOK_LANGS, BOOK_LANG_LABELS, type BookLang } from "./src/bookLangs";
-import {
-  applyMove as libApplyMove,
-  formatSfen as libFormatSfen,
-  parseSfen as libParseSfen,
-  parseUsiMove as libParseUsiMove,
-} from "shogi-js-test";
+import { parseUsiMove as libParseUsiMove } from "shogi-js-test";
 import { useUsiAi, type AiOptions } from "./src/use-ai";
 import type { AppMode } from "./src/mode";
 import { displayFiles, displayRanks, displaySquares, farColor, type Orientation } from "./src/view";
