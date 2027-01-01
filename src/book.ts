@@ -145,6 +145,7 @@ export interface BookNode {
 export interface BookTree {
   roots: BookNode[];
   nodesByKey: Map<string, BookNode>;
+  byKey: Map<string, BookEntry>;
   parentOf: Map<string, { fromKey: string; move: BookMove }>;
 }
 
@@ -163,7 +164,7 @@ export function buildBookTree(book: Book): BookTree {
     }
   }
   const nodesByKey = new Map<string, BookNode>();
-  const tree: BookTree = { roots: [], nodesByKey, parentOf };
+  const tree: BookTree = { roots: [], nodesByKey, byKey: book.byKey, parentOf };
   const build = (
     entry: BookEntry,
     name: BookMoveText,

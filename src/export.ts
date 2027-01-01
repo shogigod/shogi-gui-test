@@ -1,7 +1,8 @@
 // KIF export: the played line, as a KIF record with the standard
-// version header naming UTF-8, plus the web download.
+// version header naming UTF-8, plus the web download. Also the
+// position identity key used to match book entries.
 import { formatKifGame, formatSfen, parseUsiGame } from "shogi-js-test";
-import { type Game } from "./game";
+import { currentPosition, type Game } from "./game";
 import { moveToUsi, toLib } from "./shogi";
 
 // KIF export of the played line (the whole line including any redo
@@ -16,6 +17,15 @@ export function exportKif(game: Game): string {
       ? `position sfen ${initialSfen}`
       : `position sfen ${initialSfen} moves ${moves.join(" ")}`;
   return formatKifGame(parseUsiGame(command), { versionHeader: true });
+}
+
+// Position identity key for a GUI position: board, hands, and side
+// to move (ply ignored), used to match book entries.
+export function positionKeyOf(game: Game): string {
+  return formatSfen(toLib(currentPosition(game)))
+    .split(" ")
+    .slice(0, 3)
+    .join(" ");
 }
 
 // Download text as a file on web; returns false where downloading is

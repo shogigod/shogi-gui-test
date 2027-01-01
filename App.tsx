@@ -60,30 +60,22 @@ import {
   toggleKifPanel,
 } from "./src/kif-panel";
 import { pieceImageRotated, pieceImageSource } from "./src/piece-images";
-import { copyText, downloadText, exportKif } from "./src/export";
+import { copyText, downloadText, exportKif, positionKeyOf } from "./src/export";
 import { buildBookTree, parseBookDb, type BookTree } from "./src/book";
 import { BOOK_LANGS, BOOK_LANG_LABELS, type BookLang } from "./src/bookLangs";
 import {
   applyMove as libApplyMove,
+  formatSfen as libFormatSfen,
   parseSfen as libParseSfen,
   parseUsiMove as libParseUsiMove,
 } from "shogi-js-test";
-import { displayFiles, displayRanks, displaySquares, farColor, type Orientation } from "./src/view";
 import { useUsiAi, type AiOptions } from "./src/use-ai";
 import type { AppMode } from "./src/mode";
-
+import { displayFiles, displayRanks, displaySquares, farColor, type Orientation } from "./src/view";
 type Selection =
   | { type: "square"; square: number }
   | { type: "hand"; kind: Exclude<BaseKind, "OU"> }
   | null;
-
-// One visited position in book mode: canonical key, library position,
-// and the move that led here (null at the book root).
-interface BookPathNode {
-  key: string;
-  libPosition: ReturnType<typeof libParseSfen>;
-  move: Move | null;
-}
 
 // Root component with board, komadai, clock, move input, and history.
 // An external viewer may inject a loaded record as initialGame and
@@ -91,6 +83,8 @@ interface BookPathNode {
 // `ai` to play against any USI engine on the AI's turns.
 // In "viewer" mode the host owns navigation and URL state: no clock,
 // no local history controls, and every committed move is reported.
+// Loading a DB2016 book enables candidate-move chips that follow the
+// game's current position.
 export default function App({
   initialGame,
   ai,
@@ -115,7 +109,6 @@ export default function App({
   onBookLangChange?: (lang: BookLang) => void;
 } = {}): React.JSX.Element {
   const viewer = mode === "viewer";
-  const interactive = interactiveProp;
   const [game, setGame] = useState<Game>(() => initialGame ?? createGame());
   const [selection, setSelection] = useState<Selection>(null);
   const [pending, setPending] = useState<Move[] | null>(null);
@@ -131,10 +124,8 @@ export default function App({
   const [kifError, setKifError] = useState<string | null>(null);
   const [kifPanelOpen, setKifPanelOpen] = useState(KIF_PANEL_INITIALLY_OPEN);
   const [book, setBook] = useState<BookTree | null>(null);
-  const [bookPath, setBookPath] = useState<BookPathNode[] | null>(null);
   const [bookLang, setBookLang] = useState<BookLang>(bookLangProp ?? "en");
   const [langPickerOpen, setLangPickerOpen] = useState(false);
-  const inBook = bookPath !== null;
   const position = currentPosition(game);
   const status = gameStatus(game);
   const last = lastMove(game);
@@ -153,7 +144,7 @@ export default function App({
   // Tick the elapsed clock for the side to move; stop at game end.
   // Viewer mode has no clock at all.
   useEffect(() => {
-    if (recorded || viewer || inBook) return;
+    if (recorded || viewer) return;
     const timer = setInterval(
       () => setClock((c) => advanceClock(c, Date.now(), over ? null : position.turn)),
       250,
@@ -179,21 +170,6 @@ export default function App({
   // starts at the first move; before that nobody is charged.
   const commit = useCallback(
     (move: Move): void => {
-      if (bookPath !== null && book !== null) {
-        const node = book.nodesByKey.get(bookPath[bookPath.length - 1]!.key);
-        const targetUsi = moveToUsi(move);
-        const candidate = node?.candidates.find((c) => c.move.usi === targetUsi);
-        if (candidate === undefined) {
-          setKifError(bookLang === "ja" ? "定跡にない手です" : "move not in book");
-          return;
-        }
-        const lastLib = bookPath[bookPath.length - 1]!.libPosition;
-        const nextLib = libApplyMove(lastLib, libParseUsiMove(candidate.move.usi));
-        setBookPath([...bookPath, { key: candidate.childKey, libPosition: nextLib, move }]);
-        setSelection(null);
-        setPending(null);
-        return;
-      }
       const next = playMove(game, move);
       if (next) {
         if (!viewer) {
@@ -208,7 +184,7 @@ export default function App({
       setSelection(null);
       setPending(null);
     },
-    [game, recorded, over, position.turn, viewer, onMove, bookPath, book, bookLang],
+    [game, recorded, over, position.turn, viewer, onMove],
   );
 
   // Engine turns run through a host-supplied USI factory; every
@@ -233,7 +209,7 @@ export default function App({
   // Handle a board square tap. Tapping the selected square again
   // clears the selection instead of reselecting the same piece.
   const onSquare = (square: number): void => {
-    if (!interactive) return;
+    if (!interactiveProp) return;
     if (selection?.type === "square" && selection.square === square) {
       setSelection(null);
       setPending(null);
@@ -263,7 +239,7 @@ export default function App({
   // Arrow keys step one move on web; typing in the KIF textarea
   // keeps its keys. Native platforms use the buttons.
   useEffect(() => {
-    if (Platform.OS !== "web" || viewer || inBook) return;
+    if (Platform.OS !== "web" || viewer) return;
     const onKey = (event: KeyboardEvent): void => {
       const target = event.target as { tagName?: string } | null;
       if (target?.tagName === "TEXTAREA" || target?.tagName === "INPUT") return;
@@ -275,34 +251,30 @@ export default function App({
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  // Start over: in book mode, back to the book root; otherwise a
-  // fresh game and clock, viewpoint kept.
+  // Start over: fresh game and clock, viewpoint kept.
   const reset = (): void => {
-    if (inBook && book !== null) {
-      const rootNode = book.roots[0];
-      if (rootNode !== undefined) {
-        setBookPath([
-          { key: rootNode.key, libPosition: libParseSfen(rootNode.entry.sfen), move: null },
-        ]);
-      }
-      setSelection(null);
-      setPending(null);
-      return;
-    }
     setGame(createGame());
     setClock(createClock(Date.now()));
     setSelection(null);
     setPending(null);
   };
 
-  // Load pasted KIF text as a replayable game from move 0. The
-  // panel folds away on success and stays open on failure.
-  const loadPastedKif = (): void => {
+  // Load pasted KIF text as a replayable game from move 0, or DB2016
+  // book text as candidate chips. The panel folds away on success and
+  // stays open on failure.
+  const loadPastedText = (): void => {
     if (kifText.trimStart().startsWith("#YANEURAOU-DB2016")) {
-      loadBookFromText(kifText);
+      const parsed = parseBookDb(kifText);
+      if (!parsed.ok) {
+        setKifError(parsed.error);
+        setKifPanelOpen(kifPanelOpenAfterLoad(false));
+        return;
+      }
+      setBook(buildBookTree(parsed.book));
+      setKifError(null);
+      setKifPanelOpen(kifPanelOpenAfterLoad(true));
       return;
     }
-    setBookPath(null);
     try {
       setGame(loadKif(kifText));
       setClock(createClock(Date.now()));
@@ -316,55 +288,18 @@ export default function App({
     }
   };
 
-  // Load text as a DB2016 book, entering book mode at its root.
-  const loadBookFromText = (text: string): boolean => {
-    const parsed = parseBookDb(text);
-    if (!parsed.ok) {
-      setKifError(parsed.error);
-      return false;
-    }
-    const tree = buildBookTree(parsed.book);
-    const rootNode = tree.roots[0];
-    if (rootNode === undefined) {
-      setKifError("no positions in book");
-      return false;
-    }
-    setBook(tree);
-    setBookPath([
-      {
-        key: rootNode.key,
-        libPosition: libParseSfen(rootNode.entry.sfen),
-        move: null,
-      },
-    ]);
-    setSelection(null);
-    setPending(null);
-    setKifError(null);
-    return true;
-  };
-
   // A bookText prop loads automatically (embedded hosts).
   useEffect(() => {
-    if (bookText !== undefined) loadBookFromText(bookText);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (bookText === undefined || bookText === "") return;
+    const parsed = parseBookDb(bookText);
+    if (!parsed.ok) return;
+    setBook(buildBookTree(parsed.book));
   }, [bookText]);
 
   // Host-driven book language changes.
   useEffect(() => {
     if (bookLangProp !== undefined) setBookLang(bookLangProp);
   }, [bookLangProp]);
-
-  // In book mode the game is driven by the breadcrumb path.
-  useEffect(() => {
-    if (bookPath === null) return;
-    setGame({
-      positions: bookPath.map((node) => fromLib(node.libPosition)),
-      played: bookPath.slice(1).map((node) => ({ move: node.move as Move, label: "" })),
-      cursor: bookPath.length - 1,
-    });
-    setSelection(null);
-    setPending(null);
-  }, [bookPath]);
 
   // Export the played line up to the cursor as a downloadable KIF
   // record with the version header; downloading is web-only.
@@ -390,15 +325,30 @@ export default function App({
     setKifError(null);
   };
 
+  // Book candidates for the game's current position, matched by
+  // position identity (board, hands, side to move; ply ignored).
+  const positionKey = positionKeyOf(game);
+  const bookEntry = book !== null ? (book.byKey.get(positionKey) ?? null) : null;
+  const bookCandidates = bookEntry?.moves ?? [];
+
+  // Promotion dialog: the two candidate piece images, promoted left.
+  const promoteChoice = pending?.find((move) => move.promote) ?? null;
+  const declineChoice = pending?.find((move) => !move.promote) ?? null;
+  const origin = pending?.[0]?.from ?? null;
+  const onBoard = origin !== null ? position.board[origin] : null;
+  const movingPiece = {
+    kind: onBoard?.kind ?? pending?.[0]?.kind ?? "FU",
+    color: onBoard?.color ?? position.turn,
+  };
+
   // Render one komadai (hand-piece stand) with that side's clock.
   const komadai = (color: Color): React.JSX.Element => {
     const kinds = HAND_ORDER.filter((kind) => position.hands[color][kind]);
-    const active =
-      !recorded && !viewer && !inBook && clock.started && position.turn === color && !over;
+    const active = !recorded && !viewer && clock.started && position.turn === color && !over;
     return (
       <View style={[styles.komadai, active ? styles.komadaiActive : null]}>
         <Text style={styles.handLabel}>{color === "sente" ? "☗" : "☖"}</Text>
-        {viewer || inBook ? null : (
+        {viewer ? null : (
           <Text style={[styles.clock, active ? styles.clockActive : null]}>
             {formatClock(
               color === "sente" ? (recorded ?? clock).senteMs : (recorded ?? clock).goteMs,
@@ -414,7 +364,7 @@ export default function App({
               disabled={position.turn !== color || over}
               accessibilityLabel={`${color} hand ${PIECE_LABEL[kind]} ${count}`}
               onPress={() => {
-                if (!interactive) return;
+                if (!interactiveProp) return;
                 setSelection(
                   selection?.type === "hand" && selection.kind === kind
                     ? null
@@ -453,22 +403,10 @@ export default function App({
           ? `${position.turn === "sente" ? "☖ Gote" : "☗ Sente"} wins (${status})`
           : `${position.turn === "sente" ? "☗ Sente" : "☖ Gote"} to move${status === "check" ? " · check" : ""}`;
 
-  // Promotion dialog: the two candidate piece images, promoted left.
-  const promoteChoice = pending?.find((move) => move.promote) ?? null;
-  const declineChoice = pending?.find((move) => !move.promote) ?? null;
-  const origin = pending?.[0]?.from ?? null;
-  const onBoard = origin !== null ? position.board[origin] : null;
-  const movingPiece = {
-    kind: onBoard?.kind ?? pending?.[0]?.kind ?? "FU",
-    color: onBoard?.color ?? position.turn,
-  };
-
   return (
     <View style={styles.root}>
       <Text style={styles.status}>
-        {viewer || inBook
-          ? statusText
-          : `${statusText} · ${game.cursor}/${game.played.length} moves`}
+        {viewer ? statusText : `${statusText} · ${game.cursor}/${game.played.length} moves`}
       </Text>
       {ai ? <Text style={styles.status}>{aiText ?? "\u00A0"}</Text> : null}
       {komadai(farColor(orientation))}
@@ -598,43 +536,7 @@ export default function App({
         </View>
       </Modal>
       <View style={styles.choiceRow}>
-        {inBook ? (
-          <>
-            <Pressable
-              disabled={bookPath!.length === 1}
-              accessibilityLabel="Back to book start"
-              onPress={() => {
-                const rootNode = book!.roots[0];
-                if (rootNode === undefined) return;
-                setBookPath([
-                  { key: rootNode.key, libPosition: libParseSfen(rootNode.entry.sfen), move: null },
-                ]);
-              }}
-              style={[styles.button, bookPath!.length === 1 ? styles.disabled : null]}
-            >
-              <Text style={styles.buttonText}>|&lt;</Text>
-            </Pressable>
-            <Pressable
-              disabled={bookPath!.length === 1}
-              accessibilityLabel="Back to previous position"
-              onPress={() => setBookPath(bookPath!.slice(0, -1))}
-              style={[
-                styles.button,
-                styles.stepButton,
-                bookPath!.length === 1 ? styles.disabled : null,
-              ]}
-            >
-              <Text style={styles.buttonText}>← 戻る</Text>
-            </Pressable>
-            <Pressable
-              accessibilityLabel="Exit book"
-              onPress={() => setBookPath(null)}
-              style={styles.button}
-            >
-              <Text style={styles.buttonText}>Exit</Text>
-            </Pressable>
-          </>
-        ) : viewer ? null : (
+        {viewer ? null : (
           <>
             <Pressable
               disabled={game.cursor === 0}
@@ -678,15 +580,12 @@ export default function App({
             >
               <Text style={styles.buttonText}>&gt;|</Text>
             </Pressable>
-            <Pressable onPress={reset} style={styles.button}>
-              <Text style={styles.buttonText}>Reset</Text>
-            </Pressable>
           </>
         )}
         <Pressable accessibilityLabel="Flip board" onPress={flip} style={styles.button}>
           <Text style={styles.buttonText}>Flip</Text>
         </Pressable>
-        {book === null ? null : (
+        {viewer || book === null ? null : (
           <Pressable
             accessibilityLabel="Book language"
             onPress={() => setLangPickerOpen(true)}
@@ -695,148 +594,120 @@ export default function App({
             <Text style={styles.buttonText}>{BOOK_LANG_LABELS[bookLang]}</Text>
           </Pressable>
         )}
+        <Pressable onPress={reset} style={styles.button}>
+          <Text style={styles.buttonText}>Reset</Text>
+        </Pressable>
       </View>
-      {inBook ? (
+      {bookEntry !== null && bookCandidates.length > 0 ? (
         <View style={styles.choiceRow}>
-          {(book!.nodesByKey.get(bookPath![bookPath!.length - 1]!.key)?.candidates ?? []).map(
-            (candidate, index) => {
-              const libMove = libParseUsiMove(candidate.move.usi);
-              const guiPosition = fromLib(bookPath![bookPath!.length - 1]!.libPosition);
-              const guiMove = moveFromLib(guiPosition, libMove);
-              const prevGuiTo =
-                bookPath!.length > 1 ? (bookPath![bookPath!.length - 2]!.move?.to ?? null) : null;
-              const text =
-                bookLang === "ja" ? moveLabel(guiPosition, guiMove, prevGuiTo) : moveToUsi(guiMove);
-              return (
-                <Pressable
-                  key={candidate.move.usi}
-                  accessibilityLabel={`Book move ${text}`}
-                  onPress={() => commit(guiMove)}
-                  style={[styles.moveChip, index === 0 ? styles.moveChipBest : null]}
-                >
-                  <Text style={styles.moveChipText}>
-                    {text}
-                    {index === 0 ? " ★" : ""}
-                  </Text>
-                </Pressable>
-              );
-            },
-          )}
+          {bookCandidates.map((move, index) => {
+            const guiMove = moveFromLib(position, libParseUsiMove(move.usi));
+            const prevGuiTo = game.cursor > 0 ? game.played[game.cursor - 1].move.to : null;
+            const text = bookLang === "ja" ? moveLabel(position, guiMove, prevGuiTo) : move.usi;
+            return (
+              <Pressable
+                key={move.usi}
+                accessibilityLabel={`Book move ${text}`}
+                onPress={() => commit(guiMove)}
+                style={[styles.moveChip, index === 0 ? styles.moveChipBest : null]}
+              >
+                <Text style={styles.moveChipText}>
+                  {text}
+                  {index === 0 ? " ★" : ""}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
       ) : null}
-      {inBook ? (
-        <ScrollView style={styles.moveList}>
-          {bookPath!.map((_, i) => (
-            <Pressable
-              key={i}
-              accessibilityLabel={`Back to book position ${i}`}
-              onPress={() => setBookPath(bookPath!.slice(0, i + 1))}
-              style={i === bookPath!.length - 1 ? styles.moveCurrent : null}
-            >
-              <Text style={styles.moveText} numberOfLines={1}>
-                {bookPathName(book!, bookPath!, i, bookLang)}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      ) : null}
-      {viewer || inBook ? null : (
-        <>
-          <View style={styles.kifPanel}>
-            <Pressable
-              accessibilityLabel="Toggle KIF panel"
-              accessibilityState={{ expanded: kifPanelOpen }}
-              onPress={() => setKifPanelOpen(toggleKifPanel(kifPanelOpen))}
-              style={styles.kifHeader}
-            >
-              <Text style={styles.kifHeaderText}>{kifPanelOpen ? "▾" : "▸"} KIF</Text>
-            </Pressable>
-            {kifPanelOpen ? (
-              <View style={styles.kifBody}>
-                <TextInput
-                  accessibilityLabel="Paste KIF"
-                  multiline
-                  numberOfLines={KIF_TEXTAREA_ROWS}
-                  textAlignVertical="top"
-                  value={kifText}
-                  onChangeText={setKifText}
-                  placeholder="Paste KIF"
-                  style={styles.kifInput}
-                />
-                <Pressable
-                  accessibilityLabel="Load KIF"
-                  onPress={loadPastedKif}
-                  style={styles.button}
-                >
-                  <Text style={styles.buttonText}>Load KIF</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityLabel="Export KIF"
-                  onPress={exportCurrentKif}
-                  style={styles.button}
-                >
-                  <Text style={styles.buttonText}>Export KIF</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityLabel="Copy KIF"
-                  onPress={copyCurrentKif}
-                  style={styles.button}
-                >
-                  <Text style={styles.buttonText}>Copy KIF</Text>
-                </Pressable>
-              </View>
-            ) : null}
+      <View style={styles.kifPanel}>
+        <Pressable
+          accessibilityLabel="Toggle KIF panel"
+          accessibilityState={{ expanded: kifPanelOpen }}
+          onPress={() => setKifPanelOpen(toggleKifPanel(kifPanelOpen))}
+          style={styles.kifHeader}
+        >
+          <Text style={styles.kifHeaderText}>{kifPanelOpen ? "▾" : "▸"} KIF</Text>
+        </Pressable>
+        {kifPanelOpen ? (
+          <View style={styles.kifBody}>
+            <TextInput
+              accessibilityLabel="Paste KIF"
+              multiline
+              numberOfLines={KIF_TEXTAREA_ROWS}
+              textAlignVertical="top"
+              value={kifText}
+              onChangeText={setKifText}
+              placeholder="Paste KIF"
+              style={styles.kifInput}
+            />
+            <View style={styles.choiceRow}>
+              <Pressable
+                accessibilityLabel="Load KIF"
+                onPress={loadPastedText}
+                style={styles.button}
+              >
+                <Text style={styles.buttonText}>Load</Text>
+              </Pressable>
+              <Pressable
+                accessibilityLabel="Export KIF"
+                onPress={exportCurrentKif}
+                style={styles.button}
+              >
+                <Text style={styles.buttonText}>Export KIF</Text>
+              </Pressable>
+              <Pressable
+                accessibilityLabel="Copy KIF"
+                onPress={copyCurrentKif}
+                style={styles.button}
+              >
+                <Text style={styles.buttonText}>Copy KIF</Text>
+              </Pressable>
+            </View>
           </View>
-          {kifError ? <Text style={styles.kifError}>{kifError}</Text> : null}
-          <ScrollView style={styles.moveList}>
-            <Pressable
-              accessibilityLabel="Go to initial position"
-              onPress={() => navigate(jumpToMove(game, 0))}
-              style={game.cursor === 0 ? styles.moveCurrent : null}
-            >
-              <Text style={styles.moveText}>0. 開始局面</Text>
-            </Pressable>
-            {game.played.map((played, i) => (
-              <Pressable
-                key={i}
-                accessibilityLabel={`Go to move ${i + 1} ${played.label}`}
-                onPress={() => navigate(jumpToMove(game, i + 1))}
-                style={game.cursor === i + 1 ? styles.moveCurrent : null}
-              >
-                <Text style={[styles.moveText, i + 1 > game.cursor ? styles.moveFuture : null]}>
-                  {i + 1}. {played.label}
-                </Text>
-              </Pressable>
-            ))}
-            {(game.branches ?? []).map((branch) => (
-              <Pressable
-                key={branch.id}
-                accessibilityLabel={`Jump to branch ${branch.id} from move ${branch.at}`}
-                onPress={() => navigate(jumpToBranch(game, branch.id))}
-                style={styles.branchEntry}
-              >
-                <Text style={styles.branchText}>
-                  分岐 {branch.id} · {branch.at}手目から · {branch.played.length}手 (
-                  {branch.played[0]?.label ?? ""})
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-        </>
-      )}
+        ) : null}
+      </View>
+      {kifError ? <Text style={styles.kifError}>{kifError}</Text> : null}
+      <ScrollView style={styles.moveList}>
+        <Pressable
+          accessibilityLabel="Go to initial position"
+          onPress={() => navigate(jumpToMove(game, 0))}
+          style={game.cursor === 0 ? styles.moveCurrent : null}
+        >
+          <Text style={styles.moveText}>0. 開始局面</Text>
+        </Pressable>
+        {game.played.map((played, i) => (
+          <Pressable
+            key={i}
+            accessibilityLabel={`Go to move ${i + 1} ${played.label}`}
+            onPress={() => navigate(jumpToMove(game, i + 1))}
+            style={game.cursor === i + 1 ? styles.moveCurrent : null}
+          >
+            <Text style={[styles.moveText, i + 1 > game.cursor ? styles.moveFuture : null]}>
+              {i + 1}. {played.label}
+            </Text>
+          </Pressable>
+        ))}
+        {(game.branches ?? []).map((branch) => (
+          <Pressable
+            key={branch.id}
+            accessibilityLabel={`Jump to branch ${branch.id} from move ${branch.at}`}
+            onPress={() => navigate(jumpToBranch(game, branch.id))}
+            style={styles.branchEntry}
+          >
+            <Text style={styles.branchText}>
+              分岐 {branch.id} · {branch.at}手目から · {branch.played.length}手 (
+              {branch.played[0]?.label ?? ""})
+            </Text>
+          </Pressable>
+        ))}
+      </ScrollView>
     </View>
   );
 }
 
 // Every component shares one centered column width, board included.
 const COLUMN_WIDTH = "min(92vw, 540px)" as unknown as number;
-
-// Layout styles shared by all platforms.
-// Accumulated natural path name of one breadcrumb position.
-function bookPathName(tree: BookTree, path: BookPathNode[], index: number, lang: BookLang): string {
-  const node = tree.nodesByKey.get(path[index]!.key);
-  return node === undefined ? "" : node.name[lang];
-}
 
 const styles = StyleSheet.create({
   root: {
@@ -847,15 +718,10 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 8,
     backgroundColor: "#faf6ee",
-    // Rapid board and button taps must not select UI text.
     userSelect: "none",
   },
   status: { width: COLUMN_WIDTH, textAlign: "center", fontSize: 16 },
-  coordRow: {
-    width: COLUMN_WIDTH,
-    flexDirection: "row",
-    paddingRight: 22,
-  },
+  coordRow: { width: COLUMN_WIDTH, flexDirection: "row", paddingRight: 22 },
   coord: { width: "11.111%", textAlign: "center", fontSize: 12 },
   boardRow: { width: COLUMN_WIDTH, flexDirection: "row", alignItems: "stretch", gap: 4 },
   board: {
@@ -896,14 +762,11 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     backgroundColor: "#e8cf9f",
   },
-  // Side to move stands out by stand colour, not a border.
   komadaiActive: { backgroundColor: "#dcbd82" },
   handLabel: { fontSize: 18 },
   clock: { fontSize: 16, fontVariant: ["tabular-nums"] },
   clockActive: { fontWeight: "bold" },
   noHand: { fontSize: 14, color: "#666" },
-  // Hand pieces sit on the stand with no border; selection is
-  // shown by the selected background colour alone.
   handPiece: {
     flexDirection: "row",
     alignItems: "center",
@@ -923,30 +786,6 @@ const styles = StyleSheet.create({
   button: { paddingHorizontal: 16, paddingVertical: 8, backgroundColor: "#333", borderRadius: 6 },
   disabled: { opacity: 0.4 },
   buttonText: { color: "#fff", fontSize: 16 },
-  // Promotion dialog: dimmed backdrop, box with the two candidates,
-  // promoted piece on the left.
-  dialogOverlay: { flex: 1, alignItems: "center", justifyContent: "center" },
-  dialogBackdrop: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: "rgba(0,0,0,0.45)",
-  },
-  dialogBox: {
-    flexDirection: "row",
-    gap: 12,
-    padding: 16,
-    backgroundColor: "#faf6ee",
-    borderRadius: 10,
-    borderWidth: 2,
-    borderColor: "#8a6d3b",
-  },
-  dialogChoice: { padding: 8, borderRadius: 8, backgroundColor: "#e8cf9f" },
-  dialogImage: { width: 60, height: 64 },
-  langList: { maxHeight: 240 },
-  dialogChoiceText: { fontSize: 14, color: "#333" },
   kifPanel: {
     width: COLUMN_WIDTH,
     borderWidth: 1,
@@ -979,4 +818,26 @@ const styles = StyleSheet.create({
   moveChipBest: { backgroundColor: "#ffd54f" },
   moveChipText: { fontSize: 14 },
   branchText: { fontSize: 14, color: "#1565c0" },
+  dialogOverlay: { flex: 1, alignItems: "center", justifyContent: "center" },
+  dialogBackdrop: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(0,0,0,0.45)",
+  },
+  dialogBox: {
+    flexDirection: "row",
+    gap: 12,
+    padding: 16,
+    backgroundColor: "#faf6ee",
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: "#8a6d3b",
+  },
+  dialogChoice: { padding: 8, borderRadius: 8, backgroundColor: "#e8cf9f" },
+  dialogImage: { width: 60, height: 64 },
+  langList: { maxHeight: 240 },
+  dialogChoiceText: { fontSize: 14, color: "#333" },
 });
