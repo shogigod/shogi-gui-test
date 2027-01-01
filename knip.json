@@ -3,6 +3,7 @@
     "index.js",
     "App.tsx",
     "web/main.tsx",
+    "web/book-main.tsx",
     "vite.config.ts",
     "test/**/*.ts",
     "src/index.tsx"

@@ -1,6 +1,7 @@
 // Vite web build: react-native resolves to react-native-web.
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { resolve } from "node:path";
 
 export default defineConfig({
   base: "./",
@@ -13,5 +14,11 @@ export default defineConfig({
   },
   build: {
     outDir: "dist",
+    rollupOptions: {
+      input: {
+        main: resolve(__dirname, "index.html"),
+        book: resolve(__dirname, "book.html"),
+      },
+    },
   },
 });

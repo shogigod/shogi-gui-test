@@ -37,6 +37,15 @@ runtime choice, native engine process transport, kifu export,
 packaging per platform, and any time control (main time, byoyomi,
 increment) beyond elapsed thinking time.
 
+## Demo pages
+
+`.github/workflows/pages.yml` deploys the web build to GitHub Pages as a
+live preview of this repository's current `main`:
+`https://shogigod.github.io/shogigod-gui/` (board) and
+`https://shogigod.github.io/shogigod-gui/book.html` (a DB2016 (*.db)
+book viewer demo). Consumers pin this repository by commit sha, so these
+pages always show the latest GUI state, ahead of any pinned consumer.
+
 ## Development
 
 ```sh
