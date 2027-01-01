@@ -59,7 +59,9 @@ export function parseBookDb(text: string): BookResult {
       const sfen = line.slice(5).trim();
       let key: string;
       try {
-        key = formatSfen(parseSfen(sfen));
+        // Canonical position key: board, hands, and side to move
+        // (ply ignored), consistent with the App's position matching.
+        key = formatSfen(parseSfen(sfen)).split(" ").slice(0, 3).join(" ");
       } catch (error) {
         return { ok: false, error: `line ${i + 1}: invalid SFEN (${message(error)})` };
       }
