@@ -338,6 +338,9 @@ export default function App({
   const positionKey = positionKeyOf(game);
   const bookEntry = book !== null ? (book.byKey.get(positionKey) ?? null) : null;
   const bookCandidates = bookEntry?.moves ?? [];
+  // Best carries the artificial maximum value; bold marks it (several
+  // moves once transposition merges land).
+  const bestValue = bookCandidates.reduce((max, move) => Math.max(max, move.score), 0);
 
   // Promotion dialog: the two candidate piece images, promoted left.
   const promoteChoice = pending?.find((move) => move.promote) ?? null;
@@ -356,13 +359,13 @@ export default function App({
     return (
       <View style={[styles.komadai, active ? styles.komadaiActive : null]}>
         <Text style={styles.handLabel}>{color === "sente" ? "☗" : "☖"}</Text>
-        {viewer ? null : (
+        {clockEnabled ? (
           <Text style={[styles.clock, active ? styles.clockActive : null]}>
             {formatClock(
               color === "sente" ? (recorded ?? clock).senteMs : (recorded ?? clock).goteMs,
             )}
           </Text>
-        )}
+        ) : null}
         {kinds.length === 0 ? <Text style={styles.noHand}>持ち駒なし</Text> : null}
         {kinds.map((kind) => {
           const count = position.hands[color][kind] ?? 0;
@@ -607,22 +610,20 @@ export default function App({
         </Pressable>
       </View>
       {bookEntry !== null && bookCandidates.length > 0 ? (
-        <View style={styles.choiceRow}>
-          {bookCandidates.map((move, index) => {
+        <View style={styles.bookList}>
+          {bookCandidates.map((move) => {
             const guiMove = moveFromLib(position, libParseUsiMove(move.usi));
             const prevGuiTo = game.cursor > 0 ? game.played[game.cursor - 1].move.to : null;
             const text = bookLang === "ja" ? moveLabel(position, guiMove, prevGuiTo) : move.usi;
+            const best = move.score === bestValue && bestValue > 0;
             return (
               <Pressable
                 key={move.usi}
                 accessibilityLabel={`Book move ${text}`}
                 onPress={() => commit(guiMove)}
-                style={[styles.moveChip, index === 0 ? styles.moveChipBest : null]}
+                style={[styles.moveChip, best ? styles.moveChipBest : null]}
               >
-                <Text style={styles.moveChipText}>
-                  {text}
-                  {index === 0 ? " ★" : ""}
-                </Text>
+                <Text style={[styles.moveChipText, best ? styles.moveChipBold : null]}>{text}</Text>
               </Pressable>
             );
           })}
@@ -823,8 +824,10 @@ const styles = StyleSheet.create({
     backgroundColor: "#e8cf9f",
     borderRadius: 6,
   },
+  bookList: { width: COLUMN_WIDTH, gap: 6 },
   moveChipBest: { backgroundColor: "#ffd54f" },
   moveChipText: { fontSize: 14 },
+  moveChipBold: { fontWeight: "bold" },
   branchText: { fontSize: 14, color: "#1565c0" },
   dialogOverlay: { flex: 1, alignItems: "center", justifyContent: "center" },
   dialogBackdrop: {
