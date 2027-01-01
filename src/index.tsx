@@ -25,3 +25,4 @@ export {
   type Move,
   type Position,
 } from "./shogi";
+export type { Orientation } from "./view";

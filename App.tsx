@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Image,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -74,17 +75,27 @@ export default function App({
   ai,
   mode = "play",
   onMove,
+  orientation: orientationProp,
+  onFlip,
 }: {
   initialGame?: Game;
   ai?: AiOptions;
   mode?: AppMode;
   onMove?: (move: Move) => void;
+  orientation?: Orientation;
+  onFlip?: () => void;
 } = {}): React.JSX.Element {
   const viewer = mode === "viewer";
   const [game, setGame] = useState<Game>(() => initialGame ?? createGame());
   const [selection, setSelection] = useState<Selection>(null);
   const [pending, setPending] = useState<Move[] | null>(null);
-  const [orientation, setOrientation] = useState<Orientation>("sente");
+  const [ownOrientation, setOwnOrientation] = useState<Orientation>("sente");
+  const controlledOrientation = orientationProp !== undefined;
+  const orientation = controlledOrientation ? orientationProp : ownOrientation;
+  const flip = (): void => {
+    if (controlledOrientation) onFlip?.();
+    else setOwnOrientation(farColor(ownOrientation));
+  };
   const [clock, setClock] = useState<GameClock>(() => createClock(Date.now()));
   const [kifText, setKifText] = useState("");
   const [kifError, setKifError] = useState<string | null>(null);
@@ -298,6 +309,16 @@ export default function App({
           ? `${position.turn === "sente" ? "☖ Gote" : "☗ Sente"} wins (${status})`
           : `${position.turn === "sente" ? "☗ Sente" : "☖ Gote"} to move${status === "check" ? " · check" : ""}`;
 
+  // Promotion dialog: the two candidate piece images, promoted left.
+  const promoteChoice = pending?.find((move) => move.promote) ?? null;
+  const declineChoice = pending?.find((move) => !move.promote) ?? null;
+  const origin = pending?.[0]?.from ?? null;
+  const onBoard = origin !== null ? position.board[origin] : null;
+  const movingPiece = {
+    kind: onBoard?.kind ?? pending?.[0]?.kind ?? "FU",
+    color: onBoard?.color ?? position.turn,
+  };
+
   return (
     <View style={styles.root}>
       <Text style={styles.status}>
@@ -354,27 +375,50 @@ export default function App({
         </View>
       </View>
       {komadai(orientation)}
-      {pending ? (
-        <View style={styles.choiceRow}>
-          <Text style={styles.status}>Promote?</Text>
-          {pending.map((move) => (
-            <Pressable
-              key={String(move.promote)}
-              onPress={() => commit(move)}
-              style={styles.button}
-            >
-              <Text style={styles.buttonText}>{move.promote ? "成" : "不成"}</Text>
-            </Pressable>
-          ))}
+      <Modal
+        visible={pending !== null}
+        transparent
+        animationType="none"
+        onRequestClose={() => setPending(null)}
+      >
+        <View style={styles.dialogOverlay}>
           <Pressable
-            accessibilityLabel="Cancel promotion choice"
+            accessibilityLabel="Cancel promotion"
             onPress={() => setPending(null)}
-            style={styles.button}
-          >
-            <Text style={styles.buttonText}>Cancel</Text>
-          </Pressable>
+            style={styles.dialogBackdrop}
+          />
+          {pending !== null ? (
+            <View style={styles.dialogBox}>
+              {promoteChoice ? (
+                <Pressable
+                  accessibilityLabel="Promote"
+                  onPress={() => commit(promoteChoice)}
+                  style={styles.dialogChoice}
+                >
+                  <Image
+                    source={pieceImageSource({ ...movingPiece, promoted: true })}
+                    resizeMode="contain"
+                    style={styles.dialogImage}
+                  />
+                </Pressable>
+              ) : null}
+              {declineChoice ? (
+                <Pressable
+                  accessibilityLabel="Decline promotion"
+                  onPress={() => commit(declineChoice)}
+                  style={styles.dialogChoice}
+                >
+                  <Image
+                    source={pieceImageSource({ ...movingPiece, promoted: false })}
+                    resizeMode="contain"
+                    style={styles.dialogImage}
+                  />
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
         </View>
-      ) : null}
+      </Modal>
       <View style={styles.choiceRow}>
         {viewer ? null : (
           <>
@@ -425,13 +469,11 @@ export default function App({
             </Pressable>
           </>
         )}
-        <Pressable
-          accessibilityLabel="Flip board"
-          onPress={() => setOrientation(farColor(orientation))}
-          style={styles.button}
-        >
-          <Text style={styles.buttonText}>Flip</Text>
-        </Pressable>
+        {controlledOrientation ? null : (
+          <Pressable accessibilityLabel="Flip board" onPress={flip} style={styles.button}>
+            <Text style={styles.buttonText}>Flip</Text>
+          </Pressable>
+        )}
       </View>
       {viewer ? null : (
         <>
@@ -581,6 +623,28 @@ const styles = StyleSheet.create({
   button: { paddingHorizontal: 16, paddingVertical: 8, backgroundColor: "#333", borderRadius: 6 },
   disabled: { opacity: 0.4 },
   buttonText: { color: "#fff", fontSize: 16 },
+  // Promotion dialog: dimmed backdrop, box with the two candidates,
+  // promoted piece on the left.
+  dialogOverlay: { flex: 1, alignItems: "center", justifyContent: "center" },
+  dialogBackdrop: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(0,0,0,0.45)",
+  },
+  dialogBox: {
+    flexDirection: "row",
+    gap: 12,
+    padding: 16,
+    backgroundColor: "#faf6ee",
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: "#8a6d3b",
+  },
+  dialogChoice: { padding: 8, borderRadius: 8, backgroundColor: "#e8cf9f" },
+  dialogImage: { width: 60, height: 64 },
   kifPanel: {
     width: COLUMN_WIDTH,
     borderWidth: 1,
