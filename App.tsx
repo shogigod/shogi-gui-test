@@ -824,7 +824,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#e8cf9f",
     borderRadius: 6,
   },
-  bookList: { width: COLUMN_WIDTH, gap: 6 },
+  bookList: { gap: 6 },
   moveChipBest: { backgroundColor: "#ffd54f" },
   moveChipText: { fontSize: 14 },
   moveChipBold: { fontWeight: "bold" },
