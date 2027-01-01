@@ -79,6 +79,7 @@ export default function App({
   onMove,
   orientation: orientationProp,
   onFlip,
+  interactive: interactiveProp = true,
 }: {
   initialGame?: Game;
   ai?: AiOptions;
@@ -86,8 +87,10 @@ export default function App({
   onMove?: (move: Move) => void;
   orientation?: Orientation;
   onFlip?: () => void;
+  interactive?: boolean;
 } = {}): React.JSX.Element {
   const viewer = mode === "viewer";
+  const interactive = interactiveProp && !viewer ? true : interactiveProp;
   const [game, setGame] = useState<Game>(() => initialGame ?? createGame());
   const [selection, setSelection] = useState<Selection>(null);
   const [pending, setPending] = useState<Move[] | null>(null);
@@ -185,6 +188,7 @@ export default function App({
   // Handle a board square tap. Tapping the selected square again
   // clears the selection instead of reselecting the same piece.
   const onSquare = (square: number): void => {
+    if (!interactiveProp) return;
     if (selection?.type === "square" && selection.square === square) {
       setSelection(null);
       setPending(null);

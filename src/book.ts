@@ -6,7 +6,8 @@
 // variant when absent. Sources: the YaneuraOu DB2016 format
 // documentation, https://yaneuraou.yaneu.com/2016/02/05/standard-shogi-book-format/
 // and the YaneuraOu wiki page 定跡の作成.
-import { formatSfen, parseSfen } from "shogi-js-test";
+import { applyMove, formatSfen, parseSfen, parseUsiMove } from "shogi-js-test";
+import { fromLib, moveFromLib, moveLabel, moveToUsi } from "./shogi";
 
 export interface BookMove {
   usi: string;
@@ -121,4 +122,86 @@ function parseBookMove(line: string): { ok: true; value: BookMove } | { ok: fals
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+// Presentation tree: every book position with a natural move path
+// name in Japanese (kifu notation) and English (USI coordinates).
+// Entries unreachable from a root (malformed books) are omitted.
+export type BookMoveText = { ja: string; en: string };
+
+export interface BookNodeCandidate {
+  move: BookMove;
+  text: BookMoveText;
+  childKey: string;
+}
+
+export interface BookNode {
+  key: string;
+  entry: BookEntry;
+  name: BookMoveText;
+  candidates: BookNodeCandidate[];
+}
+
+export interface BookTree {
+  roots: BookNode[];
+  nodesByKey: Map<string, BookNode>;
+  parentOf: Map<string, { fromKey: string; move: BookMove }>;
+}
+
+// Build the presentation tree from a parsed book. The first entry
+// without a parent starts a root; children are matched by the
+// canonical position key (ply ignored).
+export function buildBookTree(book: Book): BookTree {
+  const parentOf = new Map<string, { fromKey: string; move: BookMove }>();
+  for (const entry of book.entries) {
+    const position = parseSfen(entry.sfen);
+    for (const move of entry.moves) {
+      const childKey = formatSfen(applyMove(position, parseUsiMove(move.usi)));
+      if (!parentOf.has(childKey)) {
+        parentOf.set(childKey, { fromKey: entry.key, move });
+      }
+    }
+  }
+  const nodesByKey = new Map<string, BookNode>();
+  const tree: BookTree = { roots: [], nodesByKey, parentOf };
+  const build = (
+    entry: BookEntry,
+    name: BookMoveText,
+    libPosition: ReturnType<typeof parseSfen>,
+    lastGuiTo: number | null,
+  ): BookNode => {
+    const existing = nodesByKey.get(entry.key);
+    if (existing !== undefined) return existing;
+    const node: BookNode = { key: entry.key, entry, name, candidates: [] };
+    nodesByKey.set(entry.key, node);
+    const guiPosition = fromLib(libPosition);
+    for (const move of entry.moves) {
+      const libMove = parseUsiMove(move.usi);
+      const guiMove = moveFromLib(guiPosition, libMove);
+      const childLibPosition = applyMove(libPosition, libMove);
+      const childKey = formatSfen(childLibPosition);
+      const text: BookMoveText = {
+        ja: moveLabel(guiPosition, guiMove, lastGuiTo),
+        en: moveToUsi(guiMove),
+      };
+      const childEntry = book.byKey.get(childKey);
+      if (childEntry !== undefined) {
+        build(
+          childEntry,
+          { ja: `${name.ja} ${text.ja}`, en: `${name.en} ${text.en}` },
+          childLibPosition,
+          guiMove.to,
+        );
+      }
+      node.candidates.push({ move, text, childKey });
+    }
+    return node;
+  };
+  for (const entry of book.entries) {
+    if (!parentOf.has(entry.key)) {
+      const libPosition = parseSfen(entry.sfen);
+      tree.roots.push(build(entry, { ja: "開始局面", en: "Initial position" }, libPosition, null));
+    }
+  }
+  return tree;
 }
