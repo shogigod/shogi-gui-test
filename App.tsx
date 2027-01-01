@@ -34,6 +34,8 @@ import {
   dropMoves,
   fromLib,
   HAND_ORDER,
+  moveFromLib,
+  moveLabel,
   moveToUsi,
   movesFrom,
   pieceLabel,
@@ -695,6 +697,34 @@ export default function App({
         )}
       </View>
       {inBook ? (
+        <View style={styles.choiceRow}>
+          {(book!.nodesByKey.get(bookPath![bookPath!.length - 1]!.key)?.candidates ?? []).map(
+            (candidate, index) => {
+              const libMove = libParseUsiMove(candidate.move.usi);
+              const guiPosition = fromLib(bookPath![bookPath!.length - 1]!.libPosition);
+              const guiMove = moveFromLib(guiPosition, libMove);
+              const prevGuiTo =
+                bookPath!.length > 1 ? (bookPath![bookPath!.length - 2]!.move?.to ?? null) : null;
+              const text =
+                bookLang === "ja" ? moveLabel(guiPosition, guiMove, prevGuiTo) : moveToUsi(guiMove);
+              return (
+                <Pressable
+                  key={candidate.move.usi}
+                  accessibilityLabel={`Book move ${text}`}
+                  onPress={() => commit(guiMove)}
+                  style={[styles.moveChip, index === 0 ? styles.moveChipBest : null]}
+                >
+                  <Text style={styles.moveChipText}>
+                    {text}
+                    {index === 0 ? " ★" : ""}
+                  </Text>
+                </Pressable>
+              );
+            },
+          )}
+        </View>
+      ) : null}
+      {inBook ? (
         <ScrollView style={styles.moveList}>
           {bookPath!.map((_, i) => (
             <Pressable
@@ -940,5 +970,13 @@ const styles = StyleSheet.create({
   moveCurrent: { backgroundColor: "#ffd54f" },
   moveFuture: { color: "#999" },
   branchEntry: { paddingHorizontal: 6, paddingVertical: 2 },
+  moveChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    backgroundColor: "#e8cf9f",
+    borderRadius: 6,
+  },
+  moveChipBest: { backgroundColor: "#ffd54f" },
+  moveChipText: { fontSize: 14 },
   branchText: { fontSize: 14, color: "#1565c0" },
 });
