@@ -120,6 +120,16 @@ function moveToLib(move: Move): LibMove {
   };
 }
 
+// USI square name from a board index, e.g. 7g.
+export const squareToUsi = (square: number): string =>
+  `${9 - (square % 9)}${String.fromCharCode(97 + Math.floor(square / 9))}`;
+
+// USI move name ("7g7f", "8h2b+", "P*5e") from a GUI move.
+export function moveToUsi(move: Move): string {
+  if (move.from === null) return `${TO_LIB[move.kind]}*${squareToUsi(move.to)}`;
+  return `${squareToUsi(move.from)}${squareToUsi(move.to)}${move.promote ? "+" : ""}`;
+}
+
 // Convert a library move to the GUI move, given the position before it.
 export function moveFromLib(pos: Position, move: LibMove): Move {
   const to = squareIndex(move.to);

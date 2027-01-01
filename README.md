@@ -24,8 +24,16 @@ commit sha as a git dependency. KIF text pasted into the wide
 textarea in the collapsible KIF panel can be loaded and replayed
 with the same move list and navigation.
 
+Engine integration is USI-neutral: `UsiEngineHandle` carries any USI
+engine, and `App` accepts an optional `ai` config supplied by the host.
+The Web transport (`createWebUsiWorker`) loads a `wasm-bindgen --target
+web` glue URL injected by the host in a dedicated worker. The GUI sends
+the full move history via `position startpos moves ...`, and every
+`bestmove` is validated against shogi-js-test legal moves before
+reaching the board.
+
 Undefined yet: the desktop (macOS/Windows/GNU/Linux) React Native
-runtime choice, engine (USI) integration, kifu export,
+runtime choice, native engine process transport, kifu export,
 packaging per platform, and any time control (main time, byoyomi,
 increment) beyond elapsed thinking time.
 

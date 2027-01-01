@@ -1,5 +1,5 @@
 // Shogi board GUI: one React Native codebase for every platform.
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Image,
   Platform,
@@ -55,6 +55,7 @@ import {
 } from "./src/kif-panel";
 import { pieceImageRotated, pieceImageSource } from "./src/piece-images";
 import { displayFiles, displayRanks, displaySquares, farColor, type Orientation } from "./src/view";
+import { useUsiAi, type AiOptions } from "./src/use-ai";
 
 type Selection =
   | { type: "square"; square: number }
@@ -63,8 +64,12 @@ type Selection =
 
 // Root component with board, komadai, clock, move input, and history.
 // An external viewer may inject a loaded record as initialGame and
-// remount with a new key to show another record.
-export default function App({ initialGame }: { initialGame?: Game } = {}): React.JSX.Element {
+// remount with a new key to show another record. A host may inject
+// `ai` to play against any USI engine on the AI's turns.
+export default function App({
+  initialGame,
+  ai,
+}: { initialGame?: Game; ai?: AiOptions } = {}): React.JSX.Element {
   const [game, setGame] = useState<Game>(() => initialGame ?? createGame());
   const [selection, setSelection] = useState<Selection>(null);
   const [pending, setPending] = useState<Move[] | null>(null);
@@ -112,18 +117,40 @@ export default function App({ initialGame }: { initialGame?: Game } = {}): React
 
   // Commit a chosen move through validated game state. The clock
   // starts at the first move; before that nobody is charged.
-  const commit = (move: Move): void => {
-    const next = playMove(game, move);
-    if (next) {
-      if (recorded) {
-        // Branching off a record stays on recorded time.
-      } else if (game.cursor === 0) setClock((c) => startClock(c, Date.now()));
-      else settleClock();
-      setGame(next);
-    }
-    setSelection(null);
-    setPending(null);
-  };
+  const commit = useCallback(
+    (move: Move): void => {
+      const next = playMove(game, move);
+      if (next) {
+        if (recorded) {
+          // Branching off a record stays on recorded time.
+        } else if (game.cursor === 0) setClock((c) => startClock(c, Date.now()));
+        else settleClock();
+        setGame(next);
+      }
+      setSelection(null);
+      setPending(null);
+    },
+    [game, recorded, over, position.turn],
+  );
+
+  // Engine turns run through a host-supplied USI factory; every
+  // returned move is validated by playMove before reaching the board.
+  const aiState = useUsiAi(game, ai, commit);
+  const aiText = !ai
+    ? null
+    : aiState.error
+      ? `Engine: ${aiState.error}`
+      : aiState.thinking
+        ? "Engine thinking…"
+        : aiState.info
+          ? `Engine depth ${aiState.info.depth ?? "?"} · ${
+              aiState.info.scoreMate !== null
+                ? `mate ${aiState.info.scoreMate}`
+                : aiState.info.scoreCp !== null
+                  ? `${aiState.info.scoreCp} cp`
+                  : "score ?"
+            } · ${aiState.info.nodes ?? "?"} nodes`
+          : null;
 
   // Handle a board square tap. Tapping the selected square again
   // clears the selection instead of reselecting the same piece.
@@ -258,6 +285,7 @@ export default function App({ initialGame }: { initialGame?: Game } = {}): React
       <Text style={styles.status}>
         {statusText} · {game.cursor}/{game.played.length} moves
       </Text>
+      {aiText ? <Text style={styles.status}>{aiText}</Text> : null}
       {komadai(farColor(orientation))}
       <View style={styles.coordRow}>
         {displayFiles(orientation).map((file) => (
