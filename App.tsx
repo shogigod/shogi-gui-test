@@ -77,7 +77,9 @@ type Selection =
 // In "viewer" mode the host owns navigation and URL state: no clock,
 // no local history controls, and every committed move is reported.
 // Loading a DB2016 book enables candidate-move chips that follow the
-// game's current position.
+// game's current position. `clock: false` removes the game clock
+// entirely (hosts that browse positions rather than play). Every game
+// state change is reported through `onGameChange`.
 export default function App({
   initialGame,
   ai,
@@ -86,9 +88,11 @@ export default function App({
   orientation: orientationProp,
   onFlip,
   interactive: interactiveProp = true,
+  clock: clockProp = true,
   bookText,
   bookLang: bookLangProp,
   onBookLangChange,
+  onGameChange,
 }: {
   initialGame?: Game;
   ai?: AiOptions;
@@ -97,11 +101,14 @@ export default function App({
   orientation?: Orientation;
   onFlip?: () => void;
   interactive?: boolean;
+  clock?: boolean;
   bookText?: string;
   bookLang?: BookLang;
   onBookLangChange?: (lang: BookLang) => void;
+  onGameChange?: (game: Game) => void;
 } = {}): React.JSX.Element {
   const viewer = mode === "viewer";
+  const clockEnabled = clockProp && !viewer;
   const [game, setGame] = useState<Game>(() => initialGame ?? createGame());
   const [selection, setSelection] = useState<Selection>(null);
   const [pending, setPending] = useState<Move[] | null>(null);
@@ -137,17 +144,17 @@ export default function App({
   // Tick the elapsed clock for the side to move; stop at game end.
   // Viewer mode has no clock at all.
   useEffect(() => {
-    if (recorded || viewer) return;
+    if (recorded || !clockEnabled) return;
     const timer = setInterval(
       () => setClock((c) => advanceClock(c, Date.now(), over ? null : position.turn)),
       250,
     );
     return () => clearInterval(timer);
-  }, [over, position.turn, recorded, viewer]);
+  }, [clockEnabled, over, position.turn, recorded]);
 
   // Charge time up to now to the current side before the turn changes.
   const settleClock = (): void => {
-    if (viewer) return;
+    if (!clockEnabled) return;
     setClock((c) => advanceClock(c, Date.now(), over ? null : position.turn));
   };
 
@@ -165,7 +172,7 @@ export default function App({
     (move: Move): void => {
       const next = playMove(game, move);
       if (next) {
-        if (!viewer) {
+        if (clockEnabled) {
           if (recorded) {
             // Branching off a record stays on recorded time.
           } else if (game.cursor === 0) setClock((c) => startClock(c, Date.now()));
@@ -173,11 +180,12 @@ export default function App({
         }
         setGame(next);
         onMove?.(move);
+        onGameChange?.(next);
       }
       setSelection(null);
       setPending(null);
     },
-    [game, recorded, over, position.turn, viewer, onMove],
+    [game, recorded, over, position.turn, clockEnabled, onMove, onGameChange],
   );
 
   // Engine turns run through a host-supplied USI factory; every
@@ -219,14 +227,17 @@ export default function App({
   // before the first move the clock returns to unstarted at zero;
   // forward past the first move it starts again.
   const navigate = (next: Game): void => {
-    if (recorded) {
-      // Stepping through a record only moves the recorded display.
-    } else if (next.cursor === 0) setClock(createClock(Date.now()));
-    else if (game.cursor === 0) setClock((c) => startClock(c, Date.now()));
-    else settleClock();
+    if (clockEnabled) {
+      if (recorded) {
+        // Stepping through a record only moves the recorded display.
+      } else if (next.cursor === 0) setClock(createClock(Date.now()));
+      else if (game.cursor === 0) setClock((c) => startClock(c, Date.now()));
+      else settleClock();
+    }
     setGame(next);
     setSelection(null);
     setPending(null);
+    onGameChange?.(next);
   };
 
   // Arrow keys step one move on web; typing in the KIF textarea
@@ -246,10 +257,12 @@ export default function App({
 
   // Start over: fresh game and clock, viewpoint kept.
   const reset = (): void => {
-    setGame(createGame());
+    const fresh = createGame();
+    setGame(fresh);
     setClock(createClock(Date.now()));
     setSelection(null);
     setPending(null);
+    onGameChange?.(fresh);
   };
 
   // Load pasted KIF text as a replayable game from move 0, or DB2016
@@ -269,7 +282,9 @@ export default function App({
       return;
     }
     try {
-      setGame(loadKif(kifText));
+      const loaded = loadKif(kifText);
+      setGame(loaded);
+      onGameChange?.(loaded);
       setClock(createClock(Date.now()));
       setSelection(null);
       setPending(null);
@@ -337,7 +352,7 @@ export default function App({
   // Render one komadai (hand-piece stand) with that side's clock.
   const komadai = (color: Color): React.JSX.Element => {
     const kinds = HAND_ORDER.filter((kind) => position.hands[color][kind]);
-    const active = !recorded && !viewer && clock.started && position.turn === color && !over;
+    const active = !recorded && clockEnabled && clock.started && position.turn === color && !over;
     return (
       <View style={[styles.komadai, active ? styles.komadaiActive : null]}>
         <Text style={styles.handLabel}>{color === "sente" ? "☗" : "☖"}</Text>
@@ -473,7 +488,7 @@ export default function App({
                   style={styles.dialogChoice}
                 >
                   <Image
-                    source={pieceImageSource({ ...movingPiece, promoted: true })}
+                    source={pieceImageSource({ ...movingPiece, color: "sente", promoted: true })}
                     resizeMode="contain"
                     style={styles.dialogImage}
                   />
@@ -486,7 +501,7 @@ export default function App({
                   style={styles.dialogChoice}
                 >
                   <Image
-                    source={pieceImageSource({ ...movingPiece, promoted: false })}
+                    source={pieceImageSource({ ...movingPiece, color: "sente", promoted: false })}
                     resizeMode="contain"
                     style={styles.dialogImage}
                   />
