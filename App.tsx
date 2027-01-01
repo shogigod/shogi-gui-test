@@ -19,6 +19,7 @@ import {
   gameStatus,
   goToEnd,
   goToStart,
+  jumpToBranch,
   jumpToMove,
   lastMove,
   loadKif,
@@ -552,6 +553,19 @@ export default function App({
                 </Text>
               </Pressable>
             ))}
+            {(game.branches ?? []).map((branch) => (
+              <Pressable
+                key={branch.id}
+                accessibilityLabel={`Jump to branch ${branch.id} from move ${branch.at}`}
+                onPress={() => navigate(jumpToBranch(game, branch.id))}
+                style={styles.branchEntry}
+              >
+                <Text style={styles.branchText}>
+                  分岐 {branch.id} · {branch.at}手目から · {branch.played.length}手 (
+                  {branch.played[0]?.label ?? ""})
+                </Text>
+              </Pressable>
+            ))}
           </ScrollView>
         </>
       )}
@@ -690,4 +704,6 @@ const styles = StyleSheet.create({
   moveText: { fontSize: 14, paddingHorizontal: 6, paddingVertical: 2, textAlign: "center" },
   moveCurrent: { backgroundColor: "#ffd54f" },
   moveFuture: { color: "#999" },
+  branchEntry: { paddingHorizontal: 6, paddingVertical: 2 },
+  branchText: { fontSize: 14, color: "#1565c0" },
 });

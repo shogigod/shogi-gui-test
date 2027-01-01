@@ -28,15 +28,30 @@ export interface RecordClock {
   goteMs: number;
 }
 
+// One auto-saved displaced line: the moves that used to follow the
+// branch point before a different move was played there.
+export interface Branch {
+  id: string;
+  // Number of played moves kept before the displaced line starts.
+  at: number;
+  played: PlayedMove[];
+  // Positions after each displaced move, aligned with `played`.
+  positions: Position[];
+  recordClockMs?: RecordClock[];
+}
+
 // Immutable game: position stack plus a cursor for undo and redo.
 // A loaded record carries recordClockMs, one entry per cursor:
 // the recorded consumed time up to that move. Replay shows those
 // values and never counts real time. A hand-played game has none.
+// Playing a different move at an earlier cursor auto-saves the
+// displaced future as a branch instead of destroying it.
 export interface Game {
   positions: Position[];
   played: PlayedMove[];
   cursor: number;
   recordClockMs?: RecordClock[];
+  branches?: Branch[];
 }
 
 // Terminal and check states of the side to move. Repetition states
@@ -130,10 +145,33 @@ export const currentPosition = (game: Game): Position => game.positions[game.cur
 const sameMove = (a: Move, b: Move): boolean =>
   a.from === b.from && a.to === b.to && a.kind === b.kind && a.promote === b.promote;
 
-// Play a move if legal, truncating any redo branch; otherwise null.
+// Play a move if legal; otherwise null. Replaying the recorded next
+// move just advances the cursor. A different move at an earlier
+// cursor auto-saves the displaced future as a branch (never
+// destroying played moves).
 export function playMove(game: Game, move: Move): Game | null {
   const position = currentPosition(game);
   if (!allLegalMoves(position).some((legal) => sameMove(legal, move))) return null;
+  // Replaying the recorded next move is a redo, not a branch.
+  const recorded = game.played[game.cursor];
+  if (recorded && sameMove(recorded.move, move)) {
+    return { ...game, cursor: game.cursor + 1 };
+  }
+  // Auto-save the displaced future line.
+  const displacedPlayed = game.played.slice(game.cursor);
+  const displacedPositions = game.positions.slice(game.cursor + 1);
+  const displacedClock = game.recordClockMs?.slice(game.cursor + 1);
+  const branch: Branch | null =
+    displacedPlayed.length > 0
+      ? {
+          id: `b${(game.branches?.length ?? 0) + 1}`,
+          at: game.cursor,
+          played: displacedPlayed,
+          positions: displacedPositions,
+          ...(displacedClock !== undefined ? { recordClockMs: displacedClock } : {}),
+        }
+      : null;
+  const branches = branch !== null ? [...(game.branches ?? []), branch] : game.branches;
   const positions = game.positions.slice(0, game.cursor + 1);
   const played = game.played.slice(0, game.cursor);
   positions.push(applyMove(position, move));
@@ -144,7 +182,49 @@ export function playMove(game: Game, move: Move): Game | null {
   const recordClockMs = game.recordClockMs
     ? [...game.recordClockMs.slice(0, game.cursor + 1), game.recordClockMs[game.cursor]]
     : undefined;
-  return { positions, played, cursor: game.cursor + 1, recordClockMs };
+  return {
+    positions,
+    played,
+    cursor: game.cursor + 1,
+    recordClockMs,
+    ...(branches !== undefined ? { branches } : {}),
+  };
+}
+
+// Switch to a saved branch line: the displaced current-line suffix is
+// auto-saved in the branch's place, so switching never loses a line.
+export function jumpToBranch(game: Game, branchId: string): Game {
+  const branch = game.branches?.find((b) => b.id === branchId);
+  if (!branch || branch.at > game.played.length) return game;
+  const displacedPlayed = game.played.slice(branch.at);
+  const displacedPositions = game.positions.slice(branch.at + 1);
+  const displacedClock = game.recordClockMs?.slice(branch.at + 1);
+  const branchAgain: Branch | null =
+    displacedPlayed.length > 0
+      ? {
+          id: branch.id,
+          at: branch.at,
+          played: displacedPlayed,
+          positions: displacedPositions,
+          ...(displacedClock !== undefined ? { recordClockMs: displacedClock } : {}),
+        }
+      : null;
+  const branches = [
+    ...(game.branches ?? []).filter((b) => b.id !== branchId),
+    ...(branchAgain !== null ? [branchAgain] : []),
+  ];
+  const positions = [...game.positions.slice(0, branch.at + 1), ...branch.positions];
+  const played = [...game.played.slice(0, branch.at), ...branch.played];
+  const recordClockMs = branch.recordClockMs
+    ? [...(game.recordClockMs?.slice(0, branch.at + 1) ?? []), ...branch.recordClockMs]
+    : game.recordClockMs?.slice(0, branch.at + 1);
+  return {
+    positions,
+    played,
+    cursor: played.length,
+    recordClockMs,
+    ...(branches.length > 0 ? { branches } : {}),
+  };
 }
 
 // Step one move back, keeping the redo branch.

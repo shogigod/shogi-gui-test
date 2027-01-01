@@ -14,6 +14,7 @@ import {
   lastMove,
   loadKif,
   loadRecord,
+  jumpToBranch,
   perpetualCheckLoser,
   playMove,
   recordClock,
@@ -546,5 +547,66 @@ describe("association disambiguation", () => {
     expect(moveLabel(pos, { from: idx(5, 1), to: idx(6, 1), kind: "KI", promote: false })).toBe(
       "☖3二金右",
     );
+  });
+});
+
+// Auto branch preservation: playing a different move at an earlier
+// cursor saves the displaced future as a branch instead of
+// destroying it, and jumping to a branch swaps lines safely.
+describe("auto branch preservation", () => {
+  const branched = () => {
+    let game = createGame();
+    game = playMove(game, { from: idx(2, 6), to: idx(2, 5), kind: "FU", promote: false })!; // 7六歩
+    game = playMove(game, { from: idx(6, 2), to: idx(6, 3), kind: "FU", promote: false })!; // 3四歩
+    game = undoMove(game); // cursor 1: gote to move
+    return playMove(game, { from: idx(4, 2), to: idx(4, 3), kind: "FU", promote: false })!; // 4四歩
+  };
+
+  it("playing a different move preserves the displaced future as a branch", () => {
+    const game = branched();
+    expect(game.played.map((played) => played.label)).toEqual(["☗7六歩", "☖5四歩"]);
+    expect(game.branches).toHaveLength(1);
+    const branch = game.branches![0]!;
+    expect(branch.at).toBe(1);
+    expect(branch.played.map((played) => played.label)).toEqual(["☖3四歩"]);
+    expect(branch.positions).toHaveLength(1);
+  });
+
+  it("replaying the recorded move advances the cursor without branching", () => {
+    let game = createGame();
+    game = playMove(game, { from: idx(2, 6), to: idx(2, 5), kind: "FU", promote: false })!;
+    game = playMove(game, { from: idx(6, 2), to: idx(6, 3), kind: "FU", promote: false })!;
+    game = undoMove(game);
+    game = playMove(game, { from: idx(6, 2), to: idx(6, 3), kind: "FU", promote: false })!;
+    expect(game.cursor).toBe(2);
+    expect(game.branches).toBeUndefined();
+    expect(game.played.map((played) => played.label)).toEqual(["☗7六歩", "☖3四歩"]);
+  });
+
+  it("jumping to a branch swaps lines and auto-saves the displaced suffix", () => {
+    let game = branched();
+    game = jumpToBranch(game, game.branches![0]!.id);
+    expect(game.played.map((played) => played.label)).toEqual(["☗7六歩", "☖3四歩"]);
+    expect(game.cursor).toBe(2);
+    expect(game.branches).toHaveLength(1);
+    // The branch slot now holds the swapped-out 5四歩 line.
+    expect(game.branches![0]!.played.map((played) => played.label)).toEqual(["☖5四歩"]);
+    // And back again: the other line comes back intact.
+    game = jumpToBranch(game, game.branches![0]!.id);
+    expect(game.played.map((played) => played.label)).toEqual(["☗7六歩", "☖5四歩"]);
+    expect(game.branches![0]!.played.map((played) => played.label)).toEqual(["☖3四歩"]);
+  });
+
+  it("branches accumulate across separate branch points", () => {
+    let game = branched();
+    game = jumpToBranch(game, game.branches![0]!.id);
+    game = undoMove(game); // cursor 1: gote to move
+    game = playMove(game, { from: idx(6, 2), to: idx(6, 3), kind: "FU", promote: false })!; // recorded move: redo
+    expect(game.branches).toHaveLength(1);
+    game = undoMove(game);
+    game = playMove(game, { from: idx(5, 2), to: idx(5, 3), kind: "FU", promote: false })!; // different: second branch
+    expect(game.branches).toHaveLength(2);
+    const labels = game.branches!.map((b) => b.played[0]!.label).sort();
+    expect(labels).toEqual(["☖3四歩", "☖5四歩"].sort());
   });
 });
