@@ -281,7 +281,6 @@ export default function App({
 
   return (
     <View style={styles.root}>
-      <Text style={styles.title}>Shogi</Text>
       <Text style={styles.status}>
         {statusText} · {game.cursor}/{game.played.length} moves
       </Text>
@@ -470,7 +469,6 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: "#faf6ee",
   },
-  title: { width: COLUMN_WIDTH, textAlign: "center", fontSize: 28, fontWeight: "bold" },
   status: { width: COLUMN_WIDTH, textAlign: "center", fontSize: 16 },
   coordRow: {
     width: COLUMN_WIDTH,
