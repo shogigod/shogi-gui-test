@@ -56,6 +56,7 @@ import {
 import { pieceImageRotated, pieceImageSource } from "./src/piece-images";
 import { displayFiles, displayRanks, displaySquares, farColor, type Orientation } from "./src/view";
 import { useUsiAi, type AiOptions } from "./src/use-ai";
+import type { AppMode } from "./src/mode";
 
 type Selection =
   | { type: "square"; square: number }
@@ -66,10 +67,20 @@ type Selection =
 // An external viewer may inject a loaded record as initialGame and
 // remount with a new key to show another record. A host may inject
 // `ai` to play against any USI engine on the AI's turns.
+// In "viewer" mode the host owns navigation and URL state: no clock,
+// no local history controls, and every committed move is reported.
 export default function App({
   initialGame,
   ai,
-}: { initialGame?: Game; ai?: AiOptions } = {}): React.JSX.Element {
+  mode = "play",
+  onMove,
+}: {
+  initialGame?: Game;
+  ai?: AiOptions;
+  mode?: AppMode;
+  onMove?: (move: Move) => void;
+} = {}): React.JSX.Element {
+  const viewer = mode === "viewer";
   const [game, setGame] = useState<Game>(() => initialGame ?? createGame());
   const [selection, setSelection] = useState<Selection>(null);
   const [pending, setPending] = useState<Move[] | null>(null);
@@ -94,18 +105,21 @@ export default function App({
   const recorded = recordClock(game);
 
   // Tick the elapsed clock for the side to move; stop at game end.
+  // Viewer mode has no clock at all.
   useEffect(() => {
-    if (recorded) return;
+    if (recorded || viewer) return;
     const timer = setInterval(
       () => setClock((c) => advanceClock(c, Date.now(), over ? null : position.turn)),
       250,
     );
     return () => clearInterval(timer);
-  }, [over, position.turn, recorded]);
+  }, [over, position.turn, recorded, viewer]);
 
   // Charge time up to now to the current side before the turn changes.
-  const settleClock = (): void =>
+  const settleClock = (): void => {
+    if (viewer) return;
     setClock((c) => advanceClock(c, Date.now(), over ? null : position.turn));
+  };
 
   // Legal targets for the current selection.
   const targets = useMemo<Move[]>(() => {
@@ -121,16 +135,19 @@ export default function App({
     (move: Move): void => {
       const next = playMove(game, move);
       if (next) {
-        if (recorded) {
-          // Branching off a record stays on recorded time.
-        } else if (game.cursor === 0) setClock((c) => startClock(c, Date.now()));
-        else settleClock();
+        if (!viewer) {
+          if (recorded) {
+            // Branching off a record stays on recorded time.
+          } else if (game.cursor === 0) setClock((c) => startClock(c, Date.now()));
+          else settleClock();
+        }
         setGame(next);
+        onMove?.(move);
       }
       setSelection(null);
       setPending(null);
     },
-    [game, recorded, over, position.turn],
+    [game, recorded, over, position.turn, viewer, onMove],
   );
 
   // Engine turns run through a host-supplied USI factory; every
@@ -184,7 +201,7 @@ export default function App({
   // Arrow keys step one move on web; typing in the KIF textarea
   // keeps its keys. Native platforms use the buttons.
   useEffect(() => {
-    if (Platform.OS !== "web") return;
+    if (Platform.OS !== "web" || viewer) return;
     const onKey = (event: KeyboardEvent): void => {
       const target = event.target as { tagName?: string } | null;
       if (target?.tagName === "TEXTAREA" || target?.tagName === "INPUT") return;
@@ -223,15 +240,17 @@ export default function App({
   // Render one komadai (hand-piece stand) with that side's clock.
   const komadai = (color: Color): React.JSX.Element => {
     const kinds = HAND_ORDER.filter((kind) => position.hands[color][kind]);
-    const active = !recorded && clock.started && position.turn === color && !over;
+    const active = !recorded && !viewer && clock.started && position.turn === color && !over;
     return (
       <View style={[styles.komadai, active ? styles.komadaiActive : null]}>
         <Text style={styles.handLabel}>{color === "sente" ? "☗" : "☖"}</Text>
-        <Text style={[styles.clock, active ? styles.clockActive : null]}>
-          {formatClock(
-            color === "sente" ? (recorded ?? clock).senteMs : (recorded ?? clock).goteMs,
-          )}
-        </Text>
+        {viewer ? null : (
+          <Text style={[styles.clock, active ? styles.clockActive : null]}>
+            {formatClock(
+              color === "sente" ? (recorded ?? clock).senteMs : (recorded ?? clock).goteMs,
+            )}
+          </Text>
+        )}
         {kinds.length === 0 ? <Text style={styles.noHand}>持ち駒なし</Text> : null}
         {kinds.map((kind) => {
           const count = position.hands[color][kind] ?? 0;
@@ -282,7 +301,7 @@ export default function App({
   return (
     <View style={styles.root}>
       <Text style={styles.status}>
-        {statusText} · {game.cursor}/{game.played.length} moves
+        {viewer ? statusText : `${statusText} · ${game.cursor}/${game.played.length} moves`}
       </Text>
       {aiText ? <Text style={styles.status}>{aiText}</Text> : null}
       {komadai(farColor(orientation))}
@@ -357,40 +376,55 @@ export default function App({
         </View>
       ) : null}
       <View style={styles.choiceRow}>
-        <Pressable
-          disabled={game.cursor === 0}
-          accessibilityLabel="Go to start"
-          onPress={() => navigate(goToStart(game))}
-          style={[styles.button, game.cursor === 0 ? styles.disabled : null]}
-        >
-          <Text style={styles.buttonText}>|&lt;</Text>
-        </Pressable>
-        <Pressable
-          disabled={!canStepBack(game)}
-          accessibilityLabel="1手戻す"
-          accessibilityState={{ disabled: !canStepBack(game) }}
-          onPress={() => navigate(undoMove(game))}
-          style={[styles.button, styles.stepButton, !canStepBack(game) ? styles.disabled : null]}
-        >
-          <Text style={styles.buttonText}>{STEP_BACK_LABEL}</Text>
-        </Pressable>
-        <Pressable
-          disabled={!canStepForward(game)}
-          accessibilityLabel="1手進める"
-          accessibilityState={{ disabled: !canStepForward(game) }}
-          onPress={() => navigate(redoMove(game))}
-          style={[styles.button, styles.stepButton, !canStepForward(game) ? styles.disabled : null]}
-        >
-          <Text style={styles.buttonText}>{STEP_FORWARD_LABEL}</Text>
-        </Pressable>
-        <Pressable
-          disabled={game.cursor >= game.played.length}
-          accessibilityLabel="Go to end"
-          onPress={() => navigate(goToEnd(game))}
-          style={[styles.button, game.cursor >= game.played.length ? styles.disabled : null]}
-        >
-          <Text style={styles.buttonText}>&gt;|</Text>
-        </Pressable>
+        {viewer ? null : (
+          <>
+            <Pressable
+              disabled={game.cursor === 0}
+              accessibilityLabel="Go to start"
+              onPress={() => navigate(goToStart(game))}
+              style={[styles.button, game.cursor === 0 ? styles.disabled : null]}
+            >
+              <Text style={styles.buttonText}>|&lt;</Text>
+            </Pressable>
+            <Pressable
+              disabled={!canStepBack(game)}
+              accessibilityLabel="1手戻す"
+              accessibilityState={{ disabled: !canStepBack(game) }}
+              onPress={() => navigate(undoMove(game))}
+              style={[
+                styles.button,
+                styles.stepButton,
+                !canStepBack(game) ? styles.disabled : null,
+              ]}
+            >
+              <Text style={styles.buttonText}>{STEP_BACK_LABEL}</Text>
+            </Pressable>
+            <Pressable
+              disabled={!canStepForward(game)}
+              accessibilityLabel="1手進める"
+              accessibilityState={{ disabled: !canStepForward(game) }}
+              onPress={() => navigate(redoMove(game))}
+              style={[
+                styles.button,
+                styles.stepButton,
+                !canStepForward(game) ? styles.disabled : null,
+              ]}
+            >
+              <Text style={styles.buttonText}>{STEP_FORWARD_LABEL}</Text>
+            </Pressable>
+            <Pressable
+              disabled={game.cursor >= game.played.length}
+              accessibilityLabel="Go to end"
+              onPress={() => navigate(goToEnd(game))}
+              style={[styles.button, game.cursor >= game.played.length ? styles.disabled : null]}
+            >
+              <Text style={styles.buttonText}>&gt;|</Text>
+            </Pressable>
+            <Pressable onPress={reset} style={styles.button}>
+              <Text style={styles.buttonText}>Reset</Text>
+            </Pressable>
+          </>
+        )}
         <Pressable
           accessibilityLabel="Flip board"
           onPress={() => setOrientation(farColor(orientation))}
@@ -398,59 +432,64 @@ export default function App({
         >
           <Text style={styles.buttonText}>Flip</Text>
         </Pressable>
-        <Pressable onPress={reset} style={styles.button}>
-          <Text style={styles.buttonText}>Reset</Text>
-        </Pressable>
       </View>
-      <View style={styles.kifPanel}>
-        <Pressable
-          accessibilityLabel="Toggle KIF panel"
-          accessibilityState={{ expanded: kifPanelOpen }}
-          onPress={() => setKifPanelOpen(toggleKifPanel(kifPanelOpen))}
-          style={styles.kifHeader}
-        >
-          <Text style={styles.kifHeaderText}>{kifPanelOpen ? "▾" : "▸"} KIF</Text>
-        </Pressable>
-        {kifPanelOpen ? (
-          <View style={styles.kifBody}>
-            <TextInput
-              accessibilityLabel="Paste KIF"
-              multiline
-              numberOfLines={KIF_TEXTAREA_ROWS}
-              textAlignVertical="top"
-              value={kifText}
-              onChangeText={setKifText}
-              placeholder="Paste KIF"
-              style={styles.kifInput}
-            />
-            <Pressable accessibilityLabel="Load KIF" onPress={loadPastedKif} style={styles.button}>
-              <Text style={styles.buttonText}>Load KIF</Text>
+      {viewer ? null : (
+        <>
+          <View style={styles.kifPanel}>
+            <Pressable
+              accessibilityLabel="Toggle KIF panel"
+              accessibilityState={{ expanded: kifPanelOpen }}
+              onPress={() => setKifPanelOpen(toggleKifPanel(kifPanelOpen))}
+              style={styles.kifHeader}
+            >
+              <Text style={styles.kifHeaderText}>{kifPanelOpen ? "▾" : "▸"} KIF</Text>
             </Pressable>
+            {kifPanelOpen ? (
+              <View style={styles.kifBody}>
+                <TextInput
+                  accessibilityLabel="Paste KIF"
+                  multiline
+                  numberOfLines={KIF_TEXTAREA_ROWS}
+                  textAlignVertical="top"
+                  value={kifText}
+                  onChangeText={setKifText}
+                  placeholder="Paste KIF"
+                  style={styles.kifInput}
+                />
+                <Pressable
+                  accessibilityLabel="Load KIF"
+                  onPress={loadPastedKif}
+                  style={styles.button}
+                >
+                  <Text style={styles.buttonText}>Load KIF</Text>
+                </Pressable>
+              </View>
+            ) : null}
           </View>
-        ) : null}
-      </View>
-      {kifError ? <Text style={styles.kifError}>{kifError}</Text> : null}
-      <ScrollView style={styles.moveList}>
-        <Pressable
-          accessibilityLabel="Go to initial position"
-          onPress={() => navigate(jumpToMove(game, 0))}
-          style={game.cursor === 0 ? styles.moveCurrent : null}
-        >
-          <Text style={styles.moveText}>0. 開始局面</Text>
-        </Pressable>
-        {game.played.map((played, i) => (
-          <Pressable
-            key={i}
-            accessibilityLabel={`Go to move ${i + 1} ${played.label}`}
-            onPress={() => navigate(jumpToMove(game, i + 1))}
-            style={game.cursor === i + 1 ? styles.moveCurrent : null}
-          >
-            <Text style={[styles.moveText, i + 1 > game.cursor ? styles.moveFuture : null]}>
-              {i + 1}. {played.label}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
+          {kifError ? <Text style={styles.kifError}>{kifError}</Text> : null}
+          <ScrollView style={styles.moveList}>
+            <Pressable
+              accessibilityLabel="Go to initial position"
+              onPress={() => navigate(jumpToMove(game, 0))}
+              style={game.cursor === 0 ? styles.moveCurrent : null}
+            >
+              <Text style={styles.moveText}>0. 開始局面</Text>
+            </Pressable>
+            {game.played.map((played, i) => (
+              <Pressable
+                key={i}
+                accessibilityLabel={`Go to move ${i + 1} ${played.label}`}
+                onPress={() => navigate(jumpToMove(game, i + 1))}
+                style={game.cursor === i + 1 ? styles.moveCurrent : null}
+              >
+                <Text style={[styles.moveText, i + 1 > game.cursor ? styles.moveFuture : null]}>
+                  {i + 1}. {played.label}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </>
+      )}
     </View>
   );
 }

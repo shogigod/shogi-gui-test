@@ -4,6 +4,7 @@
 export { default as App } from "../App";
 export { loadKif, loadRecord, type Game } from "./game";
 export { createWebUsiWorker } from "./usi-web";
+export type { AppMode } from "./mode";
 export type { AiOptions, AiState } from "./use-ai";
 export {
   aiShouldMove,
