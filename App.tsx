@@ -60,7 +60,7 @@ import {
 } from "./src/kif-panel";
 import { pieceImageRotated, pieceImageSource } from "./src/piece-images";
 import { copyText, downloadText, exportKif, positionKeyOf } from "./src/export";
-import { buildBookTree, parseBookDb, serializeBook, type Book, type BookTree } from "./src/book";
+import { buildBookTree, parseBookDb, serializeBook, type Book } from "./src/book";
 import { addBookLine, moveBookCandidate, removeBookCandidate } from "./src/book-edit";
 import { layoutBookTree, type TreeBox, type TreeEdge } from "./src/book-tree-layout";
 import { BOOK_LANGS, BOOK_LANG_LABELS, type BookLang } from "./src/bookLangs";
