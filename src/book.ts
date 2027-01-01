@@ -17,9 +17,11 @@ export interface BookMove {
   // Expected reply, or null for the reply-less four-token form and
   // for the "none" placeholder.
   reply: string | null;
-  score: number;
-  depth: number;
-  count: number;
+  // Evaluation, search depth, and registration count; null when the
+  // book records none (the literal "none" columns).
+  score: number | null;
+  depth: number | null;
+  count: number | null;
 }
 
 export interface BookEntry {
@@ -119,15 +121,44 @@ function parseBookMove(line: string): { ok: true; value: BookMove } | { ok: fals
     value: {
       usi,
       reply,
-      score: rest[0] === "none" ? 0 : Number(rest[0]),
-      depth: rest[1] === "none" ? 0 : Number(rest[1]),
-      count: rest[2] === "none" ? 0 : Number(rest[2]),
+      score: rest[0] === "none" ? null : Number(rest[0]),
+      depth: rest[1] === "none" ? null : Number(rest[1]),
+      count: rest[2] === "none" ? null : Number(rest[2]),
     },
   };
 }
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+// Canonical DB2016 serialization: entries sorted by normalized SFEN
+// (ply written as 1, matching ShogiHome's export), candidate lines in
+// preference order, unvalued columns as "none", count omitted when
+// absent, no trailing whitespace. Entries without candidates are
+// skipped: such a position stays implicit as a link target.
+export function serializeBook(book: Book): string {
+  const normalized = (sfen: string): string => {
+    const fields = sfen.trim().split(/\s+/);
+    return `${fields.slice(0, 3).join(" ")} 1`;
+  };
+  const lines = [HEADER];
+  const sorted = [...book.entries].sort((a, b) =>
+    normalized(a.sfen) < normalized(b.sfen) ? -1 : 1,
+  );
+  for (const entry of sorted) {
+    if (entry.moves.length === 0) continue;
+    lines.push(`sfen ${normalized(entry.sfen)}`);
+    for (const move of entry.moves) {
+      const count = move.count === null ? "" : ` ${move.count}`;
+      lines.push(
+        `${move.usi} ${move.reply ?? "none"} ${move.score ?? "none"} ${
+          move.depth ?? "none"
+        }${count}`,
+      );
+    }
+  }
+  return lines.join("\n") + "\n";
 }
 
 // Presentation tree: every book position with a natural move path

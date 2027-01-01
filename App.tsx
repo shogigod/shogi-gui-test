@@ -34,6 +34,7 @@ import {
   dropMoves,
   HAND_ORDER,
   moveFromLib,
+  moveToUsi,
   movesFrom,
   pieceLabel,
   PIECE_LABEL,
@@ -59,7 +60,9 @@ import {
 } from "./src/kif-panel";
 import { pieceImageRotated, pieceImageSource } from "./src/piece-images";
 import { copyText, downloadText, exportKif, positionKeyOf } from "./src/export";
-import { buildBookTree, parseBookDb, type BookNode, type BookTree } from "./src/book";
+import { buildBookTree, parseBookDb, serializeBook, type Book, type BookTree } from "./src/book";
+import { addBookLine, moveBookCandidate, removeBookCandidate } from "./src/book-edit";
+import { layoutBookTree, type TreeBox, type TreeEdge } from "./src/book-tree-layout";
 import { BOOK_LANGS, BOOK_LANG_LABELS, type BookLang } from "./src/bookLangs";
 import { parseUsiMove as libParseUsiMove } from "shogi-js-test";
 import { useUsiAi, type AiOptions } from "./src/use-ai";
@@ -77,7 +80,10 @@ type Selection =
 // In "viewer" mode the host owns navigation and URL state: no clock,
 // no local history controls, and every committed move is reported.
 // Loading a DB2016 book enables candidate-move chips that follow the
-// game's current position plus a collapsible whole-book move tree. `clock: false` removes the game clock
+// game's current position plus a collapsible graphical move tree. In
+// edit mode the played line can be added to the book, candidates can
+// be reordered or deleted (optionally with the positions that become
+// unreachable), and the book exports as a canonical DB2016 file. `clock: false` removes the game clock
 // entirely (hosts that browse positions rather than play). Every game
 // state change is reported through `onGameChange`.
 export default function App({
@@ -123,8 +129,14 @@ export default function App({
   const [kifText, setKifText] = useState("");
   const [kifError, setKifError] = useState<string | null>(null);
   const [kifPanelOpen, setKifPanelOpen] = useState(KIF_PANEL_INITIALLY_OPEN);
-  const [book, setBook] = useState<BookTree | null>(null);
+  const [book, setBook] = useState<Book | null>(null);
   const [bookTreeOpen, setBookTreeOpen] = useState(BOOK_TREE_INITIALLY_OPEN);
+  const [bookEdit, setBookEdit] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{
+    key: string;
+    usi: string;
+    text: string;
+  } | null>(null);
   const [bookLang, setBookLang] = useState<BookLang>(bookLangProp ?? "en");
   const [langPickerOpen, setLangPickerOpen] = useState(false);
   const position = currentPosition(game);
@@ -268,6 +280,28 @@ export default function App({
     navigate(next);
   };
 
+  // Append the played line's missing candidate links to the book.
+  const addPlayedLineToBook = (): void => {
+    if (book === null) return;
+    setBook(addBookLine(book, playedLine));
+  };
+
+  // Export the edited book as a canonical DB2016 file (web only).
+  const downloadBook = (): void => {
+    if (book === null) return;
+    if (!downloadText("book.db", serializeBook(book))) {
+      setKifError("Book download is web-only");
+      return;
+    }
+    setKifError(null);
+  };
+
+  const confirmDelete = (withPositions: boolean): void => {
+    if (pendingDelete === null || book === null) return;
+    setBook(removeBookCandidate(book, pendingDelete.key, pendingDelete.usi, withPositions));
+    setPendingDelete(null);
+  };
+
   // Start over: fresh game and clock, viewpoint kept.
   const reset = (): void => {
     const fresh = createGame();
@@ -289,7 +323,7 @@ export default function App({
         setKifPanelOpen(kifPanelOpenAfterLoad(false));
         return;
       }
-      setBook(buildBookTree(parsed.book));
+      setBook(parsed.book);
       setKifError(null);
       setKifPanelOpen(kifPanelOpenAfterLoad(true));
       return;
@@ -314,7 +348,7 @@ export default function App({
     if (bookText === undefined || bookText === "") return;
     const parsed = parseBookDb(bookText);
     if (!parsed.ok) return;
-    setBook(buildBookTree(parsed.book));
+    setBook(parsed.book);
   }, [bookText]);
 
   // Host-driven book language changes.
@@ -349,40 +383,24 @@ export default function App({
   // Book candidates for the game's current position, matched by
   // position identity (board, hands, side to move; ply ignored).
   const positionKey = positionKeyOf(game);
-  const bookNode = book !== null ? (book.nodesByKey.get(positionKey) ?? null) : null;
+  const bookTree = useMemo(() => (book === null ? null : buildBookTree(book)), [book]);
+  const bookNode = bookTree !== null ? (bookTree.nodesByKey.get(positionKey) ?? null) : null;
   const bookCandidates = bookNode?.candidates ?? [];
 
-  // Book tree rows: every registered move from the initial position,
-  // indented by ply. Each position expands once; transpositions repeat
-  // as leaf lines. Entries unreachable from the initial position
-  // (leftovers of book editing) are not part of the browsing tree.
-  const bookTreeRows = useMemo(() => {
-    if (book === null) return [];
-    const rows: { depth: number; text: string; path: string[] }[] = [];
-    const expanded = new Set<string>();
-    const startKey = positionKeyOf(createGame());
-    const roots = book.roots.some((root) => root.key === startKey)
-      ? book.roots.filter((root) => root.key === startKey)
-      : book.roots;
-    const walk = (node: BookNode, depth: number, path: string[]): void => {
-      for (const candidate of node.candidates) {
-        const nextPath = [...path, candidate.move.usi];
-        rows.push({ depth, text: candidate.text[bookLang], path: nextPath });
-        const child = book.nodesByKey.get(candidate.childKey);
-        if (child !== undefined && !expanded.has(child.key)) {
-          expanded.add(child.key);
-          walk(child, depth + 1, nextPath);
-        }
-      }
-    };
-    for (const root of roots) {
-      if (!expanded.has(root.key)) {
-        expanded.add(root.key);
-        walk(root, 0, []);
-      }
-    }
-    return rows;
-  }, [book, bookLang]);
+  // Graphical book tree: the subtree from the current position, with
+  // transposition edges joining drawn nodes. Rebuilt from the book on
+  // every edit.
+  const bookTreeLayout = useMemo(() => {
+    if (bookTree === null) return null;
+    const anchorPath = game.played.slice(0, game.cursor).map((played) => moveToUsi(played.move));
+    return layoutBookTree(bookTree, positionKey, anchorPath, bookLang);
+  }, [bookTree, game, positionKey, bookLang]);
+
+  // The played line from the root, for adding it to the book.
+  const playedLine = game.played.slice(0, game.cursor).map((played) => moveToUsi(played.move));
+  const lineAddable =
+    playedLine.length > 0 &&
+    JSON.stringify(game.positions[0]) === JSON.stringify(createGame().positions[0]);
 
   // Promotion dialog: the two candidate piece images, promoted left.
   const promoteChoice = pending?.find((move) => move.promote) ?? null;
@@ -442,6 +460,114 @@ export default function App({
           );
         })}
       </View>
+    );
+  };
+
+  // Graphical tree geometry: columns are plies, boxes sit on rows, and
+  // edges route orthogonally. Merge edges are dashed and captioned
+  // with the joined path.
+  const boxById = new Map(bookTreeLayout?.boxes.map((box) => [box.id, box]) ?? []);
+  const treeWidth = 8 + (bookTreeLayout?.columns ?? 0) * (TREE_BOX_W + TREE_GAP_X);
+  const treeHeight = 8 + Math.max(1, bookTreeLayout?.rows ?? 1) * (TREE_BOX_H + TREE_GAP_Y);
+  const mergeTargets = new Set(
+    bookTreeLayout?.edges.filter((edge) => edge.merge).map((edge) => edge.toId) ?? [],
+  );
+  const renderTreeEdge = (edge: TreeEdge, index: number): React.JSX.Element => {
+    const from = boxById.get(edge.fromId)!;
+    const to = boxById.get(edge.toId)!;
+    const x1 = 4 + from.column * (TREE_BOX_W + TREE_GAP_X) + TREE_BOX_W;
+    const y1 = 4 + from.row * (TREE_BOX_H + TREE_GAP_Y) + TREE_BOX_H / 2;
+    const x2 = 4 + to.column * (TREE_BOX_W + TREE_GAP_X);
+    const y2 = 4 + to.row * (TREE_BOX_H + TREE_GAP_Y) + TREE_BOX_H / 2;
+    const midX = (x1 + x2) / 2;
+    const color = edge.merge ? "#1565c0" : edge.best ? "#333" : "#8a6d3b";
+    const dash = edge.merge
+      ? {
+          borderTopWidth: 2,
+          borderTopColor: color,
+          borderStyle: "dashed" as const,
+          backgroundColor: "transparent",
+        }
+      : { backgroundColor: color };
+    const vDash = edge.merge
+      ? { borderLeftWidth: 2, borderLeftColor: color, borderStyle: "dashed" as const }
+      : {};
+    return (
+      <>
+        <View
+          key={`e${index}a`}
+          style={{
+            position: "absolute",
+            left: x1,
+            top: y1 - 1,
+            width: Math.max(0, midX - x1),
+            height: edge.merge ? 0 : 2,
+            ...dash,
+          }}
+        />
+        {Math.abs(y2 - y1) > 1 ? (
+          <View
+            key={`e${index}v`}
+            style={{
+              position: "absolute",
+              left: midX - 1,
+              top: Math.min(y1, y2),
+              width: edge.merge ? 0 : 2,
+              height: Math.abs(y2 - y1),
+              ...(edge.merge ? vDash : { backgroundColor: color }),
+            }}
+          />
+        ) : null}
+        <View
+          key={`e${index}b`}
+          style={{
+            position: "absolute",
+            left: midX,
+            top: y2 - 1,
+            width: Math.max(0, x2 - midX),
+            height: edge.merge ? 0 : 2,
+            ...dash,
+          }}
+        />
+        {edge.merge && edge.caption !== "" ? (
+          <Text
+            key={`e${index}c`}
+            style={{
+              position: "absolute",
+              left: midX + 4,
+              top: Math.min(y1, y2) - 18,
+              fontSize: 11,
+              color: "#1565c0",
+            }}
+          >
+            {`⇒ ${edge.caption}`}
+          </Text>
+        ) : null}
+      </>
+    );
+  };
+  const renderTreeBox = (box: TreeBox): React.JSX.Element => {
+    const x = 4 + box.column * (TREE_BOX_W + TREE_GAP_X);
+    const y = 4 + box.row * (TREE_BOX_H + TREE_GAP_Y) - TREE_BOX_H / 2;
+    return (
+      <Pressable
+        key={box.id}
+        accessibilityLabel={`Book tree ${box.path.join(" ")}`}
+        onPress={() => gotoBookPath(box.path)}
+        style={[
+          styles.treeBox,
+          box.best ? styles.treeBoxBest : null,
+          mergeTargets.has(box.id) ? styles.treeBoxMerged : null,
+          { left: x, top: y },
+        ]}
+      >
+        <Text
+          numberOfLines={1}
+          style={[styles.treeBoxText, box.best ? styles.treeBoxTextBest : null]}
+        >
+          {box.label}
+        </Text>
+      </Pressable>
     );
   };
 
@@ -588,6 +714,39 @@ export default function App({
           </View>
         </View>
       </Modal>
+      <Modal
+        visible={pendingDelete !== null}
+        transparent
+        animationType="none"
+        onRequestClose={() => setPendingDelete(null)}
+      >
+        <View style={styles.dialogOverlay}>
+          <Pressable
+            accessibilityLabel="Cancel delete"
+            onPress={() => setPendingDelete(null)}
+            style={styles.dialogBackdrop}
+          />
+          {pendingDelete !== null ? (
+            <View style={styles.dialogBoxColumn}>
+              <Text style={styles.dialogText}>Delete the book move {pendingDelete.text}?</Text>
+              <Pressable
+                accessibilityLabel="Delete move only"
+                onPress={() => confirmDelete(false)}
+                style={styles.dialogChoice}
+              >
+                <Text style={styles.dialogChoiceText}>Delete move only</Text>
+              </Pressable>
+              <Pressable
+                accessibilityLabel="Delete with unreachable positions"
+                onPress={() => confirmDelete(true)}
+                style={styles.dialogChoice}
+              >
+                <Text style={styles.dialogChoiceText}>Delete with unreachable positions</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
       <View style={styles.choiceRow}>
         {viewer ? null : (
           <>
@@ -659,45 +818,103 @@ export default function App({
             // same position share the mark.
             const best = candidate.childKey === bookCandidates[0]!.childKey;
             return (
-              <Pressable
-                key={candidate.move.usi}
-                accessibilityLabel={`Book move ${candidate.text[bookLang]}`}
-                onPress={() => commit(guiMove)}
-                style={[styles.moveChip, best ? styles.moveChipBest : null]}
-              >
-                <Text style={[styles.moveChipText, best ? styles.moveChipBold : null]}>
-                  {candidate.text[bookLang]}
-                </Text>
-              </Pressable>
+              <View key={candidate.move.usi} style={styles.bookChipRow}>
+                <Pressable
+                  accessibilityLabel={`Book move ${candidate.text[bookLang]}`}
+                  onPress={() => commit(guiMove)}
+                  style={[styles.moveChip, styles.bookChip, best ? styles.moveChipBest : null]}
+                >
+                  <Text style={[styles.moveChipText, best ? styles.moveChipBold : null]}>
+                    {candidate.text[bookLang]}
+                  </Text>
+                </Pressable>
+                {bookEdit && book !== null && bookNode !== null ? (
+                  <>
+                    <Pressable
+                      accessibilityLabel={`Move book move ${candidate.text[bookLang]} up`}
+                      onPress={() =>
+                        setBook(moveBookCandidate(book, bookNode.key, candidate.move.usi, -1))
+                      }
+                      style={styles.bookEditButton}
+                    >
+                      <Text style={styles.bookEditButtonText}>↑</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityLabel={`Move book move ${candidate.text[bookLang]} down`}
+                      onPress={() =>
+                        setBook(moveBookCandidate(book, bookNode.key, candidate.move.usi, 1))
+                      }
+                      style={styles.bookEditButton}
+                    >
+                      <Text style={styles.bookEditButtonText}>↓</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityLabel={`Delete book move ${candidate.text[bookLang]}`}
+                      onPress={() =>
+                        setPendingDelete({
+                          key: bookNode.key,
+                          usi: candidate.move.usi,
+                          text: candidate.text[bookLang],
+                        })
+                      }
+                      style={[styles.bookEditButton, styles.bookEditButtonDelete]}
+                    >
+                      <Text style={styles.bookEditButtonText}>✕</Text>
+                    </Pressable>
+                  </>
+                ) : null}
+              </View>
             );
           })}
         </View>
       ) : null}
+      {book === null || !bookEdit ? null : (
+        <View style={styles.choiceRow}>
+          <Pressable
+            accessibilityLabel="Add the played line to the book"
+            disabled={!lineAddable}
+            onPress={addPlayedLineToBook}
+            style={[styles.button, lineAddable ? null : styles.disabled]}
+          >
+            <Text style={styles.buttonText}>Add the played line to the book</Text>
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Download book"
+            onPress={downloadBook}
+            style={styles.button}
+          >
+            <Text style={styles.buttonText}>Download book</Text>
+          </Pressable>
+        </View>
+      )}
       {book === null ? null : (
         <View style={styles.bookPanel}>
-          <Pressable
-            accessibilityLabel="Toggle book tree"
-            accessibilityState={{ expanded: bookTreeOpen }}
-            onPress={() => setBookTreeOpen(!bookTreeOpen)}
-            style={styles.kifHeader}
-          >
-            <Text style={styles.kifHeaderText}>{bookTreeOpen ? "▾" : "▸"} Book</Text>
-          </Pressable>
-          {bookTreeOpen ? (
+          <View style={styles.bookPanelHeader}>
+            <Pressable
+              accessibilityLabel="Toggle book tree"
+              accessibilityState={{ expanded: bookTreeOpen }}
+              onPress={() => setBookTreeOpen(!bookTreeOpen)}
+              style={[styles.kifHeader, styles.bookPanelTitle]}
+            >
+              <Text style={styles.kifHeaderText}>{bookTreeOpen ? "▾" : "▸"} Book</Text>
+            </Pressable>
+            <Pressable
+              accessibilityLabel="Toggle book editing"
+              accessibilityState={{ selected: bookEdit }}
+              onPress={() => setBookEdit(!bookEdit)}
+              style={styles.bookEditToggle}
+            >
+              <Text style={styles.buttonText}>{bookEdit ? "Done" : "Edit"}</Text>
+            </Pressable>
+          </View>
+          {bookTreeOpen && bookTreeLayout !== null ? (
             <ScrollView style={styles.bookTree}>
-              {bookTreeRows.map((row, index) => (
-                <Pressable
-                  key={index}
-                  accessibilityLabel={`Book tree ${row.path.join(" ")}`}
-                  onPress={() => gotoBookPath(row.path)}
-                  style={[styles.bookTreeRow, { paddingLeft: 8 + row.depth * 16 }]}
-                >
-                  <Text style={styles.bookTreeText}>
-                    {row.depth > 0 ? "└ " : ""}
-                    {row.text}
-                  </Text>
-                </Pressable>
-              ))}
+              <ScrollView horizontal>
+                <View style={[styles.bookTreeCanvas, { width: treeWidth, height: treeHeight }]}>
+                  {bookTreeLayout.edges.map(renderTreeEdge)}
+                  {bookTreeLayout.boxes.map(renderTreeBox)}
+                </View>
+              </ScrollView>
             </ScrollView>
           ) : null}
         </View>
@@ -790,6 +1007,12 @@ export default function App({
 
 // Every component shares one centered column width, board included.
 const COLUMN_WIDTH = "min(92vw, 540px)" as unknown as number;
+
+// Graphical book tree geometry.
+const TREE_BOX_W = 150;
+const TREE_BOX_H = 28;
+const TREE_GAP_X = 44;
+const TREE_GAP_Y = 14;
 
 const styles = StyleSheet.create({
   root: {
@@ -903,9 +1126,52 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#8a6d3b",
   },
-  bookTree: { maxHeight: 260 },
-  bookTreeRow: { paddingVertical: 2, paddingHorizontal: 8 },
-  bookTreeText: { fontSize: 14 },
+  bookPanelHeader: { flexDirection: "row", alignItems: "stretch" },
+  bookPanelTitle: { flex: 1 },
+  bookEditToggle: {
+    paddingHorizontal: 10,
+    backgroundColor: "#333",
+    justifyContent: "center",
+  },
+  bookTree: { maxHeight: 320 },
+  bookTreeCanvas: { position: "relative" },
+  treeBox: {
+    position: "absolute",
+    width: TREE_BOX_W,
+    height: TREE_BOX_H,
+    borderWidth: 1.5,
+    borderColor: "#8a6d3b",
+    borderRadius: 6,
+    backgroundColor: "#e8cf9f",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 4,
+  },
+  treeBoxBest: { borderWidth: 2, borderColor: "#333" },
+  treeBoxMerged: { borderColor: "#1565c0" },
+  treeBoxText: { fontSize: 13 },
+  treeBoxTextBest: { fontWeight: "bold" },
+  bookChipRow: { flexDirection: "row", gap: 6, alignItems: "stretch" },
+  bookChip: { flex: 1 },
+  bookEditButton: {
+    paddingHorizontal: 8,
+    justifyContent: "center",
+    backgroundColor: "#333",
+    borderRadius: 6,
+  },
+  bookEditButtonDelete: { backgroundColor: "#b71c1c" },
+  bookEditButtonText: { color: "#fff", fontSize: 14 },
+  dialogBoxColumn: {
+    flexDirection: "column",
+    gap: 10,
+    minWidth: 280,
+    padding: 16,
+    backgroundColor: "#faf6ee",
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: "#8a6d3b",
+  },
+  dialogText: { fontSize: 14 },
   moveChipBest: { backgroundColor: "#ffd54f" },
   moveChipText: { fontSize: 14 },
   moveChipBold: { fontWeight: "bold" },
