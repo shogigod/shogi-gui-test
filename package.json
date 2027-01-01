@@ -11,7 +11,7 @@
     "react-dom": "^19.3.1",
     "react-native": "^0.89.1",
     "react-native-web": "^0.22.0",
-    "shogi-js-test": "github:shogigod/shogi-js-test#0c1a7eda007bee2c6cce67ff9ee52a4ed385e8218094f5ba8dd242f57c3d3919"
+    "shogi-js-test": "github:shogigod/shogi-js-test#bea6edfdfc11f33782a30a4128175a4cec6d8e090c8b1d37017306cde1f2e809"
   },
   "devDependencies": {
     "@react-native/babel-preset": "^0.89.1",

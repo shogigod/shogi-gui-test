@@ -382,7 +382,11 @@ describe("repetition", () => {
   it("fourth occurrence of the initial position is a draw", () => {
     const game = shuttle();
     expect(game.cursor).toBe(12);
-    expect(repetition(game)).toEqual({ type: "draw", occurrences: 4 });
+    expect(repetition(game)).toEqual({
+      type: "draw",
+      occurrences: 4,
+      perpetualCheckers: [],
+    });
     expect(gameStatus(game)).toBe("repetition-draw");
     expect(perpetualCheckLoser(game)).toBeNull();
   });

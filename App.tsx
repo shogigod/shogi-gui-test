@@ -55,6 +55,7 @@ import {
   toggleKifPanel,
 } from "./src/kif-panel";
 import { pieceImageRotated, pieceImageSource } from "./src/piece-images";
+import { downloadText, exportKif } from "./src/export";
 import { displayFiles, displayRanks, displaySquares, farColor, type Orientation } from "./src/view";
 import { useUsiAi, type AiOptions } from "./src/use-ai";
 import type { AppMode } from "./src/mode";
@@ -246,6 +247,21 @@ export default function App({
       setKifError(error instanceof Error ? error.message : String(error));
       setKifPanelOpen(kifPanelOpenAfterLoad(false));
     }
+  };
+
+  // Export the played line up to the cursor as a downloadable KIF
+  // record with the version header; downloading is web-only.
+  const exportCurrentKif = (): void => {
+    const stamp = new Date();
+    const pad = (value: number): string => String(value).padStart(2, "0");
+    const filename = `shogi-${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(
+      stamp.getDate(),
+    )}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}${pad(stamp.getSeconds())}.kif`;
+    if (!downloadText(filename, exportKif(game))) {
+      setKifError("KIF download is web-only");
+      return;
+    }
+    setKifError(null);
   };
 
   // Render one komadai (hand-piece stand) with that side's clock.
@@ -504,6 +520,13 @@ export default function App({
                   style={styles.button}
                 >
                   <Text style={styles.buttonText}>Load KIF</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityLabel="Export KIF"
+                  onPress={exportCurrentKif}
+                  style={styles.button}
+                >
+                  <Text style={styles.buttonText}>Export KIF</Text>
                 </Pressable>
               </View>
             ) : null}

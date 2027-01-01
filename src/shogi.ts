@@ -74,7 +74,7 @@ const FROM_LIB: Record<LibPieceKind, { kind: BaseKind; promoted: boolean }> = {
 };
 
 // Convert a GUI position to the library position.
-function toLib(pos: Position): LibPosition {
+export function toLib(pos: Position): LibPosition {
   const hand = (h: Hand): LibPosition["hands"][Color] =>
     Object.fromEntries(
       Object.entries(h).map(([kind, count]) => [TO_LIB[kind as BaseKind], count]),
