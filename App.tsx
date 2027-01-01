@@ -352,12 +352,18 @@ export default function App({
   const bookNode = book !== null ? (book.nodesByKey.get(positionKey) ?? null) : null;
   const bookCandidates = bookNode?.candidates ?? [];
 
-  // Book tree rows: every registered move, indented by ply. Each
-  // position expands once; transpositions repeat as leaf lines.
+  // Book tree rows: every registered move from the initial position,
+  // indented by ply. Each position expands once; transpositions repeat
+  // as leaf lines. Entries unreachable from the initial position
+  // (leftovers of book editing) are not part of the browsing tree.
   const bookTreeRows = useMemo(() => {
     if (book === null) return [];
     const rows: { depth: number; text: string; path: string[] }[] = [];
     const expanded = new Set<string>();
+    const startKey = positionKeyOf(createGame());
+    const roots = book.roots.some((root) => root.key === startKey)
+      ? book.roots.filter((root) => root.key === startKey)
+      : book.roots;
     const walk = (node: BookNode, depth: number, path: string[]): void => {
       for (const candidate of node.candidates) {
         const nextPath = [...path, candidate.move.usi];
@@ -369,7 +375,7 @@ export default function App({
         }
       }
     };
-    for (const root of book.roots) {
+    for (const root of roots) {
       if (!expanded.has(root.key)) {
         expanded.add(root.key);
         walk(root, 0, []);
