@@ -27,6 +27,8 @@ export interface TreeBox {
   best: boolean;
   // Entry key, or "" for a frontier move without candidates.
   key: string;
+  // Leaf of the displayed tree: no outgoing connector (a book endpoint).
+  terminal: boolean;
 }
 
 export interface TreeEdge {
@@ -185,6 +187,7 @@ export function layoutBookTree(
         label: draft.label,
         best: draft.best,
         key: draft.key,
+        terminal: false,
       });
     });
     rows = Math.max(rows, list.length);
@@ -194,10 +197,17 @@ export function layoutBookTree(
   // from the figure: the first visible column is its candidate list.
   // Edges leaving the anchor go with it, and the remaining columns
   // shift one step left.
+  const visibleEdges = edges.filter((edge) => edge.fromId !== rootId);
+  // Boxes with no outgoing connector are book endpoints (frontier leaves
+  // or entries whose candidates were all removed): dim them slightly.
+  const outgoing = new Set(visibleEdges.map((edge) => edge.fromId));
   const visibleBoxes = boxes
     .filter((box) => box.id !== rootId)
-    .map((box) => ({ ...box, column: box.column - 1 }));
-  const visibleEdges = edges.filter((edge) => edge.fromId !== rootId);
+    .map((box) => ({
+      ...box,
+      column: box.column - 1,
+      terminal: !outgoing.has(box.id),
+    }));
   return {
     boxes: visibleBoxes,
     edges: visibleEdges,

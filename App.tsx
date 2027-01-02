@@ -524,7 +524,6 @@ export default function App({
         key: `e${edge.fromId}-${edge.toId}`,
         d,
         color: edge.merge ? "#1565c0" : "#8a6d3b",
-        dash: edge.merge ? "4 3" : undefined,
       };
     });
   })();
@@ -540,6 +539,7 @@ export default function App({
           styles.treeBox,
           box.best ? styles.treeBoxBest : null,
           mergeTargets.has(box.id) ? styles.treeBoxMerged : null,
+          box.terminal ? styles.treeBoxTerminal : null,
           { left: x, top: y },
         ]}
       >
@@ -1164,6 +1164,7 @@ const styles = StyleSheet.create({
   },
   treeBoxBest: { backgroundColor: "#ffd54f", borderColor: "#6d4c1b" },
   treeBoxMerged: { borderColor: "#1565c0" },
+  treeBoxTerminal: { opacity: 0.5 },
   treeBoxText: { fontSize: 13 },
   treeBoxTextBest: { fontWeight: "bold" },
   bookChipRow: { flexDirection: "row", gap: 6, alignItems: "stretch" },

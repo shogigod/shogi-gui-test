@@ -157,6 +157,35 @@ describe("serializeBook", () => {
     expect([...sfenLines].sort()).toEqual(sfenLines);
   });
 
+  it("keeps numeric reply-less moves in the canonical four-token form", () => {
+    // A numeric four-token line must not gain a stray "none" reply column
+    // on export: that would produce a five-token line the project
+    // validator rejects.
+    const parsed = parseBookDb(
+      [HEADER, `sfen ${STARTPOS}`, "7g7f 30000 20 1", "2g2f 0 20 1"].join("\n"),
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const text = serializeBook(parsed.book);
+    expect(text).toContain("7g7f 30000 20 1");
+    expect(text).toContain("2g2f 0 20 1");
+    for (const line of text.split("\n")) {
+      if (line.startsWith("sfen ") || line.startsWith("#") || line === "") continue;
+      expect(line.split(/\s+/).length).toBe(4);
+    }
+    const reparsed = parseBookDb(text);
+    expect(reparsed.ok).toBe(true);
+    if (!reparsed.ok) return;
+    const root = reparsed.book.byKey.get(keyOf(STARTPOS))!;
+    expect(root.moves[0]).toMatchObject({
+      usi: "7g7f",
+      score: 30000,
+      depth: 20,
+      count: 1,
+      reply: null,
+    });
+  });
+
   it("skips entries without candidates", () => {
     const base = sample();
     const startKey = keyOf(STARTPOS);

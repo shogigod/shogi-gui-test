@@ -10,8 +10,6 @@ export interface ConnectorPath {
   // SVG path data in the tree canvas coordinate space.
   d: string;
   color: string;
-  // Optional SVG dash pattern, e.g. "4 3" for merge edges.
-  dash?: string;
 }
 
 export interface TreeConnectorsProps {

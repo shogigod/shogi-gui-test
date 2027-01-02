@@ -150,12 +150,19 @@ export function serializeBook(book: Book): string {
     if (entry.moves.length === 0) continue;
     lines.push(`sfen ${normalized(entry.sfen)}`);
     for (const move of entry.moves) {
-      const count = move.count === null ? "" : ` ${move.count}`;
-      lines.push(
-        `${move.usi} ${move.reply ?? "none"} ${move.score ?? "none"} ${
-          move.depth ?? "none"
-        }${count}`,
-      );
+      // Canonical project form is the four-token reply-less line
+      // "<move> <value> <depth> <num>", with "none" for omitted numbers.
+      // The five-token form (with an expected reply) is kept only when the
+      // book actually carries one, so editing this project's books never
+      // emits a line its validator would reject.
+      const score = move.score === null ? "none" : String(move.score);
+      const depth = move.depth === null ? "none" : String(move.depth);
+      const count = move.count === null ? "none" : String(move.count);
+      if (move.reply !== null) {
+        lines.push(`${move.usi} ${move.reply} ${score} ${depth} ${count}`);
+      } else {
+        lines.push(`${move.usi} ${score} ${depth} ${count}`);
+      }
     }
   }
   return lines.join("\n") + "\n";

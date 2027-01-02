@@ -15,14 +15,7 @@ export function TreeConnectors({ width, height, paths }: TreeConnectorsProps): R
       style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
     >
       {paths.map((path) => (
-        <path
-          key={path.key}
-          d={path.d}
-          fill="none"
-          stroke={path.color}
-          strokeWidth={1}
-          strokeDasharray={path.dash}
-        />
+        <path key={path.key} d={path.d} fill="none" stroke={path.color} strokeWidth={1} />
       ))}
     </svg>
   );
