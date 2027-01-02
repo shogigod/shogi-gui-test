@@ -467,75 +467,52 @@ export default function App({
   // edges route orthogonally. Merge edges are dashed and captioned
   // with the joined path.
   const boxById = new Map(bookTreeLayout?.boxes.map((box) => [box.id, box]) ?? []);
-  const treeWidth = 8 + (bookTreeLayout?.columns ?? 0) * (TREE_BOX_W + TREE_GAP_X);
-  const treeHeight = 8 + Math.max(1, bookTreeLayout?.rows ?? 1) * (TREE_BOX_H + TREE_GAP_Y);
+  const treeWidth =
+    TREE_LEFT + Math.max(1, bookTreeLayout?.columns ?? 1) * TREE_PITCH_X - TREE_GAP_X + TREE_LEFT;
+  const treeHeight =
+    TREE_TOP + (Math.max(1, bookTreeLayout?.rows ?? 1) - 1) * TREE_PITCH_Y + TREE_BOX_H / 2 + 12;
+  // Box center coordinates shared by boxes and edges.
+  const boxX = (column: number): number => TREE_LEFT + column * TREE_PITCH_X;
+  const boxCenterY = (row: number): number => TREE_TOP + row * TREE_PITCH_Y;
   const mergeTargets = new Set(
     bookTreeLayout?.edges.filter((edge) => edge.merge).map((edge) => edge.toId) ?? [],
   );
   const renderTreeEdge = (edge: TreeEdge, index: number): React.JSX.Element => {
     const from = boxById.get(edge.fromId)!;
     const to = boxById.get(edge.toId)!;
-    const x1 = 4 + from.column * (TREE_BOX_W + TREE_GAP_X) + TREE_BOX_W;
-    const y1 = 4 + from.row * (TREE_BOX_H + TREE_GAP_Y) + TREE_BOX_H / 2;
-    const x2 = 4 + to.column * (TREE_BOX_W + TREE_GAP_X);
-    const y2 = 4 + to.row * (TREE_BOX_H + TREE_GAP_Y) + TREE_BOX_H / 2;
+    const x1 = boxX(from.column) + TREE_BOX_W;
+    const y1 = boxCenterY(from.row);
+    const x2 = boxX(to.column);
+    const y2 = boxCenterY(to.row);
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const length = Math.max(1, Math.hypot(dx, dy));
+    const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
     const midX = (x1 + x2) / 2;
+    const midY = (y1 + y2) / 2;
     const color = edge.merge ? "#1565c0" : edge.best ? "#333" : "#8a6d3b";
-    const dash = edge.merge
-      ? {
-          borderTopWidth: 2,
-          borderTopColor: color,
-          borderStyle: "dashed" as const,
-          backgroundColor: "transparent",
-        }
-      : { backgroundColor: color };
-    const vDash = edge.merge
-      ? { borderLeftWidth: 2, borderLeftColor: color, borderStyle: "dashed" as const }
-      : {};
     return (
-      <>
+      <React.Fragment key={`e${index}`}>
         <View
-          key={`e${index}a`}
           style={{
             position: "absolute",
-            left: x1,
-            top: y1 - 1,
-            width: Math.max(0, midX - x1),
-            height: edge.merge ? 0 : 2,
-            ...dash,
-          }}
-        />
-        {Math.abs(y2 - y1) > 1 ? (
-          <View
-            key={`e${index}v`}
-            style={{
-              position: "absolute",
-              left: midX - 1,
-              top: Math.min(y1, y2),
-              width: edge.merge ? 0 : 2,
-              height: Math.abs(y2 - y1),
-              ...(edge.merge ? vDash : { backgroundColor: color }),
-            }}
-          />
-        ) : null}
-        <View
-          key={`e${index}b`}
-          style={{
-            position: "absolute",
-            left: midX,
-            top: y2 - 1,
-            width: Math.max(0, x2 - midX),
-            height: edge.merge ? 0 : 2,
-            ...dash,
+            left: midX - length / 2,
+            top: midY - 1,
+            width: length,
+            height: edge.merge ? 0 : edge.best ? 3 : 2,
+            backgroundColor: edge.merge ? "transparent" : color,
+            borderTopWidth: edge.merge ? 2 : 0,
+            borderTopColor: color,
+            borderStyle: edge.merge ? "dashed" : "solid",
+            transform: [{ rotate: `${angle}deg` }],
           }}
         />
         {edge.merge && edge.caption !== "" ? (
           <Text
-            key={`e${index}c`}
             style={{
               position: "absolute",
               left: midX + 4,
-              top: Math.min(y1, y2) - 18,
+              top: midY - 18,
               fontSize: 11,
               color: "#1565c0",
             }}
@@ -543,12 +520,12 @@ export default function App({
             {`⇒ ${edge.caption}`}
           </Text>
         ) : null}
-      </>
+      </React.Fragment>
     );
   };
   const renderTreeBox = (box: TreeBox): React.JSX.Element => {
-    const x = 4 + box.column * (TREE_BOX_W + TREE_GAP_X);
-    const y = 4 + box.row * (TREE_BOX_H + TREE_GAP_Y) - TREE_BOX_H / 2;
+    const x = boxX(box.column);
+    const y = boxCenterY(box.row) - TREE_BOX_H / 2;
     return (
       <Pressable
         key={box.id}
@@ -1008,11 +985,16 @@ export default function App({
 // Every component shares one centered column width, board included.
 const COLUMN_WIDTH = "min(92vw, 540px)" as unknown as number;
 
-// Graphical book tree geometry.
+// Graphical book tree geometry. Rows are compact and evenly spaced;
+// TREE_TOP is the center Y of row 0, shared by boxes and edge endpoints.
 const TREE_BOX_W = 150;
 const TREE_BOX_H = 28;
 const TREE_GAP_X = 44;
-const TREE_GAP_Y = 14;
+const TREE_GAP_Y = 12;
+const TREE_LEFT = 8;
+const TREE_TOP = 18;
+const TREE_PITCH_X = TREE_BOX_W + TREE_GAP_X;
+const TREE_PITCH_Y = TREE_BOX_H + TREE_GAP_Y;
 
 const styles = StyleSheet.create({
   root: {

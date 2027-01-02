@@ -1,12 +1,16 @@
 // Graphical book tree layout for the book panel: a left-to-right
-// figure anchored at the current position. Column 1 lists every
-// candidate of the current position; column n+1 stacks the reply
-// blocks of column n's candidates in order (the first candidate's
-// replies on top, then the second's, and so on), so the whole
-// registered subtree unfolds. A candidate that transposes to an
-// already drawn position (合流) becomes an edge joining the drawn node
-// instead of a repeated subtree. Pure computation: the App maps boxes
-// and edges to positioned views.
+// figure anchored at the current position. Each column lists the
+// positions at that ply in book order: column 1 is every candidate of
+// the anchor stacked vertically; column 2 stacks the replies of
+// column 1's first move, then the replies of its second move, and so
+// on. Ordering each column by the candidate-index path from the anchor
+// keeps the best line (index 0 at every step) on row 0, so the default
+// top-left view shows the full best line running horizontally.
+//
+// Positions reached by transposition are drawn once (at their first
+// placement); later moves that reach them become merge edges joining
+// the existing box. Pure computation: the App maps boxes and edges to
+// positioned views.
 import type { BookLang } from "./bookLangs";
 import type { BookNode, BookTree } from "./book";
 
@@ -14,8 +18,7 @@ export interface TreeBox {
   id: string;
   // Column 0 is the anchor position; 1.. the candidate columns.
   column: number;
-  // Layout row; internal nodes center on their children, so blocks of
-  // sibling subtrees stack in candidate order.
+  // Index within the column; the best line sits on row 0.
   row: number;
   // Moves from the game root; empty for the anchor box.
   path: string[];
@@ -40,13 +43,35 @@ export interface BookTreeLayout {
   boxes: TreeBox[];
   edges: TreeEdge[];
   columns: number;
+  // Number of rows in the tallest column.
   rows: number;
 }
 
+interface Draft {
+  id: string;
+  node: BookNode | null;
+  column: number;
+  path: string[];
+  label: string;
+  best: boolean;
+  key: string;
+  // Candidate indices from the anchor; orders boxes within a column.
+  order: number[];
+}
+
+// Compare two candidate-index paths lexicographically.
+function compareOrder(a: number[], b: number[]): number {
+  const length = Math.min(a.length, b.length);
+  for (let i = 0; i < length; i += 1) {
+    if (a[i] !== b[i]) return (a[i] ?? 0) - (b[i] ?? 0);
+  }
+  return a.length - b.length;
+}
+
 // Lay out the tree that grows from the anchor position. Entries not
-// reachable from it (deliberate orphans kept for transposition
-// matches) are not part of the figure. When the anchor is not a book
-// entry, nothing is laid out.
+// reachable from it (deliberate orphans kept for transposition matches)
+// are not part of the figure. When the anchor is not a book entry,
+// nothing is laid out.
 export function layoutBookTree(
   tree: BookTree,
   anchorKey: string,
@@ -55,89 +80,115 @@ export function layoutBookTree(
 ): BookTreeLayout | null {
   const anchor = tree.nodesByKey.get(anchorKey);
   if (anchor === undefined) return null;
-  const boxes: TreeBox[] = [];
-  const edges: TreeEdge[] = [];
-  const placed = new Map<string, string>();
-  const firstPathName = new Map<string, string>();
-  let nextRow = 0;
-  let counter = 0;
-  const newId = (): string => `b${counter++}`;
+
   const rootPrefix = tree.roots[0] !== undefined ? `${tree.roots[0].name[lang]} ` : "";
   const stripped = (name: string): string =>
     name.startsWith(rootPrefix) ? name.slice(rootPrefix.length) : name;
 
-  const place = (
-    node: BookNode,
-    column: number,
-    path: string[],
-    label: string,
-    best: boolean,
-  ): string => {
-    const id = newId();
-    const box: TreeBox = { id, column, row: 0, path, label, best, key: node.key };
-    boxes.push(box);
-    // Row rule: the parent takes the row of its first newly placed
-    // child, so the main line (first candidates) runs straight along
-    // the top row and the default view shows it. A candidate that only
-    // merges contributes no row; a parent of merges alone takes a
-    // fresh row below everything placed so far.
-    const childRows: { row: number; fresh: boolean }[] = [];
+  const drafts: Draft[] = [];
+  const edges: TreeEdge[] = [];
+  // First placement of each entry key, for transposition joins.
+  const placed = new Map<string, { id: string; name: string }>();
+  let counter = 0;
+  const newId = (): string => `b${counter++}`;
+
+  const rootId = newId();
+  drafts.push({
+    id: rootId,
+    node: anchor,
+    column: 0,
+    path: anchorPath,
+    label: stripped(anchor.name[lang]),
+    best: false,
+    key: anchor.key,
+    order: [],
+  });
+  placed.set(anchor.key, { id: rootId, name: stripped(anchor.name[lang]) });
+
+  // Collect every reachable box depth-first, visiting candidates in
+  // book order so the best line (index 0 at every step) claims each
+  // transposition node's path and caption. Column ordering is fixed
+  // afterwards from the candidate-index paths.
+  const visit = (parent: Draft): void => {
+    const node = parent.node;
+    if (node === null) return;
     node.candidates.forEach((candidate, index) => {
       const bestEdge = index === 0;
-      const nextPath = [...path, candidate.move.usi];
+      const path = [...parent.path, candidate.move.usi];
+      const order = [...parent.order, index];
       const child = tree.nodesByKey.get(candidate.childKey);
       if (child === undefined) {
         // Frontier move: the position after it has no candidates.
-        const id2 = newId();
-        const row = nextRow++;
-        boxes.push({
-          id: id2,
-          column: column + 1,
-          row,
-          path: nextPath,
+        const id = newId();
+        drafts.push({
+          id,
+          node: null,
+          column: parent.column + 1,
+          path,
           label: candidate.text[lang],
           best: bestEdge,
           key: "",
+          order,
         });
-        childRows.push({ row, fresh: true });
-        edges.push({ fromId: id, toId: id2, best: bestEdge, merge: false, caption: "" });
+        edges.push({ fromId: parent.id, toId: id, best: bestEdge, merge: false, caption: "" });
         return;
       }
       const existing = placed.get(child.key);
       if (existing !== undefined) {
         // 合流: join the already drawn node.
         edges.push({
-          fromId: id,
-          toId: existing,
+          fromId: parent.id,
+          toId: existing.id,
           best: bestEdge,
           merge: true,
-          caption: stripped(firstPathName.get(child.key) ?? ""),
-        });
-        childRows.push({
-          row: boxes.find((candidate2) => candidate2.id === existing)!.row,
-          fresh: false,
+          caption: existing.name,
         });
         return;
       }
-      firstPathName.set(child.key, stripped(child.name[lang]));
-      const childId = place(child, column + 1, nextPath, candidate.text[lang], bestEdge);
-      placed.set(child.key, childId);
-      childRows.push({
-        row: boxes.find((candidate2) => candidate2.id === childId)!.row,
-        fresh: true,
-      });
-      edges.push({ fromId: id, toId: childId, best: bestEdge, merge: false, caption: "" });
+      const id = newId();
+      const draft: Draft = {
+        id,
+        node: child,
+        column: parent.column + 1,
+        path,
+        label: candidate.text[lang],
+        best: bestEdge,
+        key: child.key,
+        order,
+      };
+      drafts.push(draft);
+      placed.set(child.key, { id, name: stripped(child.name[lang]) });
+      edges.push({ fromId: parent.id, toId: id, best: bestEdge, merge: false, caption: "" });
+      visit(draft);
     });
-    const firstFresh = childRows.find((child) => child.fresh);
-    box.row = firstFresh !== undefined ? firstFresh.row : nextRow++;
-    return id;
   };
+  visit(drafts[0]!);
 
-  place(anchor, 0, anchorPath, stripped(anchor.name[lang]), false);
-  return {
-    boxes,
-    edges,
-    columns: boxes.reduce((max, box) => Math.max(max, box.column + 1), 0),
-    rows: nextRow,
-  };
+  // Group by column and order each column by its candidate-index path.
+  const byColumn = new Map<number, Draft[]>();
+  for (const draft of drafts) {
+    const list = byColumn.get(draft.column) ?? [];
+    list.push(draft);
+    byColumn.set(draft.column, list);
+  }
+  const boxes: TreeBox[] = [];
+  let rows = 0;
+  const columns = byColumn.size;
+  for (const [column, list] of [...byColumn.entries()].sort((a, b) => a[0] - b[0])) {
+    list.sort((a, b) => compareOrder(a.order, b.order));
+    list.forEach((draft, row) => {
+      boxes.push({
+        id: draft.id,
+        column,
+        row,
+        path: draft.path,
+        label: draft.label,
+        best: draft.best,
+        key: draft.key,
+      });
+    });
+    rows = Math.max(rows, list.length);
+  }
+
+  return { boxes, edges, columns, rows };
 }
