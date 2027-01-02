@@ -11,6 +11,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { TreeConnectors, type ConnectorPath } from "./src/TreeConnectors";
 import { advanceClock, createClock, formatClock, startClock, type GameClock } from "./src/clock";
 import {
   checkedKingSquare,
@@ -62,7 +63,7 @@ import { pieceImageRotated, pieceImageSource } from "./src/piece-images";
 import { copyText, downloadText, exportKif, positionKeyOf } from "./src/export";
 import { buildBookTree, parseBookDb, serializeBook, type Book } from "./src/book";
 import { addBookLine, moveBookCandidate, removeBookCandidate } from "./src/book-edit";
-import { layoutBookTree, type TreeBox, type TreeEdge } from "./src/book-tree-layout";
+import { layoutBookTree, type TreeBox } from "./src/book-tree-layout";
 import { BOOK_LANGS, BOOK_LANG_LABELS, type BookLang } from "./src/bookLangs";
 import { parseUsiMove as libParseUsiMove } from "shogi-js-test";
 import { useUsiAi, type AiOptions } from "./src/use-ai";
@@ -493,7 +494,6 @@ export default function App({
   // Graphical tree geometry: columns are plies, boxes sit on rows, and
   // edges route orthogonally. Merge edges are dashed and captioned
   // with the joined path.
-  const boxById = new Map(bookTreeLayout?.boxes.map((box) => [box.id, box]) ?? []);
   const treeWidth =
     TREE_LEFT + Math.max(1, bookTreeLayout?.columns ?? 1) * TREE_PITCH_X - TREE_GAP_X + TREE_LEFT;
   const treeHeight =
@@ -504,39 +504,30 @@ export default function App({
   const mergeTargets = new Set(
     bookTreeLayout?.edges.filter((edge) => edge.merge).map((edge) => edge.toId) ?? [],
   );
-  const renderTreeEdge = (edge: TreeEdge, index: number): React.JSX.Element => {
-    const from = boxById.get(edge.fromId)!;
-    const to = boxById.get(edge.toId)!;
-    const x1 = boxX(from.column) + TREE_BOX_W;
-    const y1 = boxCenterY(from.row);
-    const x2 = boxX(to.column);
-    const y2 = boxCenterY(to.row);
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const length = Math.max(1, Math.hypot(dx, dy));
-    const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
-    const midX = (x1 + x2) / 2;
-    const midY = (y1 + y2) / 2;
-    const color = edge.merge ? "#1565c0" : edge.best ? "#333" : "#8a6d3b";
-    return (
-      <React.Fragment key={`e${index}`}>
-        <View
-          style={{
-            position: "absolute",
-            left: midX - length / 2,
-            top: midY - 0.5,
-            width: length,
-            height: edge.merge ? 0 : edge.best ? 2 : 1,
-            backgroundColor: edge.merge ? "transparent" : color,
-            borderTopWidth: edge.merge ? 1 : 0,
-            borderTopColor: color,
-            borderStyle: edge.merge ? "dashed" : "solid",
-            transform: [{ rotate: `${angle}deg` }],
-          }}
-        />
-      </React.Fragment>
-    );
-  };
+  // Smooth connector paths in canvas coordinates, one per tree edge.
+  const connectorPaths: ConnectorPath[] = (() => {
+    if (bookTreeLayout === null) return [];
+    const byId = new Map(bookTreeLayout.boxes.map((box) => [box.id, box]));
+    return bookTreeLayout.edges.map((edge) => {
+      const from = byId.get(edge.fromId)!;
+      const to = byId.get(edge.toId)!;
+      const x1 = boxX(from.column) + TREE_BOX_W;
+      const y1 = boxCenterY(from.row);
+      const x2 = boxX(to.column);
+      const y2 = boxCenterY(to.row);
+      const dx = x2 - x1;
+      const d =
+        Math.abs(y2 - y1) < 0.5
+          ? `M ${x1} ${y1} L ${x2} ${y2}`
+          : `M ${x1} ${y1} C ${x1 + dx * 0.5} ${y1}, ${x2 - dx * 0.5} ${y2}, ${x2} ${y2}`;
+      return {
+        key: `e${edge.fromId}-${edge.toId}`,
+        d,
+        color: edge.merge ? "#1565c0" : "#8a6d3b",
+        dash: edge.merge ? "4 3" : undefined,
+      };
+    });
+  })();
   const renderTreeBox = (box: TreeBox): React.JSX.Element => {
     const x = boxX(box.column);
     const y = boxCenterY(box.row) - TREE_BOX_H / 2;
@@ -910,7 +901,7 @@ export default function App({
             <ScrollView style={styles.bookTree}>
               <ScrollView horizontal>
                 <View style={[styles.bookTreeCanvas, { width: treeWidth, height: treeHeight }]}>
-                  {bookTreeLayout.edges.map(renderTreeEdge)}
+                  <TreeConnectors width={treeWidth} height={treeHeight} paths={connectorPaths} />
                   {bookTreeLayout.boxes.map(renderTreeBox)}
                 </View>
               </ScrollView>
@@ -1171,7 +1162,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: 4,
   },
-  treeBoxBest: { borderWidth: 2, borderColor: "#333" },
+  treeBoxBest: { backgroundColor: "#ffd54f", borderColor: "#6d4c1b" },
   treeBoxMerged: { borderColor: "#1565c0" },
   treeBoxText: { fontSize: 13 },
   treeBoxTextBest: { fontWeight: "bold" },
