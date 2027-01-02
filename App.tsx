@@ -133,6 +133,9 @@ export default function App({
   const [book, setBook] = useState<Book | null>(null);
   const [bookTreeOpen, setBookTreeOpen] = useState(BOOK_TREE_INITIALLY_OPEN);
   const [bookEdit, setBookEdit] = useState(false);
+  // While book editing and this is on, every move played on the board is
+  // appended to the book at its position if the candidate is absent.
+  const [autoAddMoves, setAutoAddMoves] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<{
     key: string;
     usi: string;
@@ -196,11 +199,30 @@ export default function App({
         setGame(next);
         onMove?.(move);
         onGameChange?.(next);
+        // Book edit auto-add: ensure the whole played line (including the
+        // just-committed move) exists as book candidates. addBookLine is
+        // idempotent, so existing candidates are untouched.
+        if (bookEdit && autoAddMoves) {
+          const line = next.played
+            .slice(0, next.cursor)
+            .map((playedMove) => moveToUsi(playedMove.move));
+          setBook((previous) => (previous === null ? previous : addBookLine(previous, line)));
+        }
       }
       setSelection(null);
       setPending(null);
     },
-    [game, recorded, over, position.turn, clockEnabled, onMove, onGameChange],
+    [
+      game,
+      recorded,
+      over,
+      position.turn,
+      clockEnabled,
+      onMove,
+      onGameChange,
+      bookEdit,
+      autoAddMoves,
+    ],
   );
 
   // Engine turns run through a host-supplied USI factory; every
@@ -280,12 +302,6 @@ export default function App({
       next = played;
     }
     navigate(next);
-  };
-
-  // Append the played line's missing candidate links to the book.
-  const addPlayedLineToBook = (): void => {
-    if (book === null) return;
-    setBook(addBookLine(book, playedLine));
   };
 
   // Export the edited book as a canonical DB2016 file (web only).
@@ -423,12 +439,6 @@ export default function App({
     const anchorPath = game.played.slice(0, game.cursor).map((played) => moveToUsi(played.move));
     return layoutBookTree(bookTree, positionKey, anchorPath, bookLang);
   }, [bookTree, game, positionKey, bookLang]);
-
-  // The played line from the root, for adding it to the book.
-  const playedLine = game.played.slice(0, game.cursor).map((played) => moveToUsi(played.move));
-  const lineAddable =
-    playedLine.length > 0 &&
-    JSON.stringify(game.positions[0]) === JSON.stringify(createGame().positions[0]);
 
   // Promotion dialog: the two candidate piece images, promoted left.
   const promoteChoice = pending?.find((move) => move.promote) ?? null;
@@ -853,12 +863,14 @@ export default function App({
       {book === null || !bookEdit ? null : (
         <View style={styles.choiceRow}>
           <Pressable
-            accessibilityLabel="Add the played line to the book"
-            disabled={!lineAddable}
-            onPress={addPlayedLineToBook}
-            style={[styles.button, lineAddable ? null : styles.disabled]}
+            accessibilityLabel="Toggle automatic book addition"
+            accessibilityState={{ checked: autoAddMoves }}
+            onPress={() => setAutoAddMoves((on) => !on)}
+            style={[styles.button, autoAddMoves ? styles.autoAddOn : null]}
           >
-            <Text style={styles.buttonText}>Add the played line to the book</Text>
+            <Text style={styles.buttonText}>
+              {autoAddMoves ? "Auto-add moves: ON" : "Auto-add moves: OFF"}
+            </Text>
           </Pressable>
         </View>
       )}
@@ -1177,6 +1189,7 @@ const styles = StyleSheet.create({
   },
   bookEditButtonDelete: { backgroundColor: "#b71c1c" },
   bookEditButtonText: { color: "#fff", fontSize: 14 },
+  autoAddOn: { backgroundColor: "#2e7d32" },
   dialogBoxColumn: {
     flexDirection: "column",
     gap: 10,
