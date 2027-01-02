@@ -190,5 +190,18 @@ export function layoutBookTree(
     rows = Math.max(rows, list.length);
   }
 
-  return { boxes, edges, columns, rows };
+  // The anchor box ("開始局面" / the current position name) is omitted
+  // from the figure: the first visible column is its candidate list.
+  // Edges leaving the anchor go with it, and the remaining columns
+  // shift one step left.
+  const visibleBoxes = boxes
+    .filter((box) => box.id !== rootId)
+    .map((box) => ({ ...box, column: box.column - 1 }));
+  const visibleEdges = edges.filter((edge) => edge.fromId !== rootId);
+  return {
+    boxes: visibleBoxes,
+    edges: visibleEdges,
+    columns: Math.max(0, columns - 1),
+    rows,
+  };
 }

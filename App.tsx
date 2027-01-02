@@ -138,6 +138,7 @@ export default function App({
     text: string;
   } | null>(null);
   const [bookLang, setBookLang] = useState<BookLang>(bookLangProp ?? "en");
+  const [bookError, setBookError] = useState<string | null>(null);
   const [langPickerOpen, setLangPickerOpen] = useState(false);
   const position = currentPosition(game);
   const status = gameStatus(game);
@@ -290,10 +291,36 @@ export default function App({
   const downloadBook = (): void => {
     if (book === null) return;
     if (!downloadText("book.db", serializeBook(book))) {
-      setKifError("Book download is web-only");
+      setBookError("Book download is web-only");
       return;
     }
-    setKifError(null);
+    setBookError(null);
+  };
+
+  // Import a DB2016 book file independently of the KIF panel (web only).
+  // The native file picker is created on demand, mirroring downloadText.
+  const importBookFile = (): void => {
+    if (typeof document === "undefined") {
+      setBookError("Book import is web-only");
+      return;
+    }
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".db,.txt,text/plain";
+    input.onchange = (): void => {
+      const file = input.files?.[0];
+      if (file === undefined) return;
+      void file.text().then((text) => {
+        const parsed = parseBookDb(text);
+        if (!parsed.ok) {
+          setBookError(parsed.error);
+          return;
+        }
+        setBook(parsed.book);
+        setBookError(null);
+      });
+    };
+    input.click();
   };
 
   const confirmDelete = (withPositions: boolean): void => {
@@ -497,29 +524,16 @@ export default function App({
           style={{
             position: "absolute",
             left: midX - length / 2,
-            top: midY - 1,
+            top: midY - 0.5,
             width: length,
-            height: edge.merge ? 0 : edge.best ? 3 : 2,
+            height: edge.merge ? 0 : edge.best ? 2 : 1,
             backgroundColor: edge.merge ? "transparent" : color,
-            borderTopWidth: edge.merge ? 2 : 0,
+            borderTopWidth: edge.merge ? 1 : 0,
             borderTopColor: color,
             borderStyle: edge.merge ? "dashed" : "solid",
             transform: [{ rotate: `${angle}deg` }],
           }}
         />
-        {edge.merge && edge.caption !== "" ? (
-          <Text
-            style={{
-              position: "absolute",
-              left: midX + 4,
-              top: midY - 18,
-              fontSize: 11,
-              color: "#1565c0",
-            }}
-          >
-            {`⇒ ${edge.caption}`}
-          </Text>
-        ) : null}
       </React.Fragment>
     );
   };
@@ -789,7 +803,7 @@ export default function App({
       </View>
       {bookNode !== null && bookCandidates.length > 0 ? (
         <View style={styles.bookList}>
-          {bookCandidates.map((candidate) => {
+          {bookCandidates.map((candidate, index) => {
             const guiMove = moveFromLib(position, libParseUsiMove(candidate.move.usi));
             // The first candidate is the best; moves transposing to the
             // same position share the mark.
@@ -802,7 +816,7 @@ export default function App({
                   style={[styles.moveChip, styles.bookChip, best ? styles.moveChipBest : null]}
                 >
                   <Text style={[styles.moveChipText, best ? styles.moveChipBold : null]}>
-                    {candidate.text[bookLang]}
+                    {`${index + 1}. ${candidate.text[bookLang]}`}
                   </Text>
                 </Pressable>
                 {bookEdit && book !== null && bookNode !== null ? (
@@ -855,13 +869,6 @@ export default function App({
           >
             <Text style={styles.buttonText}>Add the played line to the book</Text>
           </Pressable>
-          <Pressable
-            accessibilityLabel="Download book"
-            onPress={downloadBook}
-            style={styles.button}
-          >
-            <Text style={styles.buttonText}>Download book</Text>
-          </Pressable>
         </View>
       )}
       {book === null ? null : (
@@ -876,6 +883,20 @@ export default function App({
               <Text style={styles.kifHeaderText}>{bookTreeOpen ? "▾" : "▸"} Book</Text>
             </Pressable>
             <Pressable
+              accessibilityLabel="Import book file"
+              onPress={importBookFile}
+              style={styles.bookHeaderButton}
+            >
+              <Text style={styles.buttonText}>Import</Text>
+            </Pressable>
+            <Pressable
+              accessibilityLabel="Export book file"
+              onPress={downloadBook}
+              style={styles.bookHeaderButton}
+            >
+              <Text style={styles.buttonText}>Export</Text>
+            </Pressable>
+            <Pressable
               accessibilityLabel="Toggle book editing"
               accessibilityState={{ selected: bookEdit }}
               onPress={() => setBookEdit(!bookEdit)}
@@ -884,6 +905,7 @@ export default function App({
               <Text style={styles.buttonText}>{bookEdit ? "Done" : "Edit"}</Text>
             </Pressable>
           </View>
+          {bookError !== null ? <Text style={styles.bookError}>{bookError}</Text> : null}
           {bookTreeOpen && bookTreeLayout !== null ? (
             <ScrollView style={styles.bookTree}>
               <ScrollView horizontal>
@@ -984,6 +1006,10 @@ export default function App({
 
 // Every component shares one centered column width, board included.
 const COLUMN_WIDTH = "min(92vw, 540px)" as unknown as number;
+// The book panel is the primary content of the book viewer host, so it
+// takes most of a wide screen and the tree viewport follows the window.
+const BOOK_WIDTH = "min(96vw, 1240px)" as unknown as number;
+const BOOK_TREE_MAX_HEIGHT = "70vh" as unknown as number;
 
 // Graphical book tree geometry. Rows are compact and evenly spaced;
 // TREE_TOP is the center Y of row 0, shared by boxes and edge endpoints.
@@ -1104,18 +1130,34 @@ const styles = StyleSheet.create({
   },
   bookList: { gap: 6 },
   bookPanel: {
-    width: COLUMN_WIDTH,
+    width: BOOK_WIDTH,
     borderWidth: 1,
     borderColor: "#8a6d3b",
   },
   bookPanelHeader: { flexDirection: "row", alignItems: "stretch" },
   bookPanelTitle: { flex: 1 },
+  bookHeaderButton: {
+    paddingHorizontal: 12,
+    backgroundColor: "#5d4a2a",
+    justifyContent: "center",
+    borderLeftWidth: 1,
+    borderLeftColor: "#8a6d3b",
+  },
   bookEditToggle: {
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     backgroundColor: "#333",
     justifyContent: "center",
+    borderLeftWidth: 1,
+    borderLeftColor: "#8a6d3b",
   },
-  bookTree: { maxHeight: 320 },
+  bookError: {
+    width: "100%",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    fontSize: 13,
+    color: "#b71c1c",
+  },
+  bookTree: { maxHeight: BOOK_TREE_MAX_HEIGHT },
   bookTreeCanvas: { position: "relative" },
   treeBox: {
     position: "absolute",

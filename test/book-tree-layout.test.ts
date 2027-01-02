@@ -47,11 +47,12 @@ describe("layoutBookTree", () => {
     const layout = layoutBookTree(tree, tree.roots[0]!.key, [], "ja");
     expect(layout).not.toBeNull();
     if (layout === null) return;
-    // Root, two replies, two third moves, the merged position, and the
-    // frontier move: seven boxes. The second order's last move joins
-    // the already drawn merged node, so seven edges remain.
-    expect(layout.boxes.length).toBe(7);
-    expect(layout.edges.length).toBe(7);
+    // The anchor box is omitted: two replies, two third moves, the
+    // merged position, and the frontier move = six boxes. The two
+    // anchor edges are omitted too; the second order's last move joins
+    // the already drawn merged node, leaving five edges.
+    expect(layout.boxes.length).toBe(6);
+    expect(layout.edges.length).toBe(5);
     const merges = layout.edges.filter((edge) => edge.merge);
     expect(merges.length).toBe(1);
     expect(merges[0]!.caption).toBe("☗7六歩 ☖3四歩 ☗2六歩");
@@ -62,7 +63,7 @@ describe("layoutBookTree", () => {
     const layout = layoutBookTree(tree, tree.roots[0]!.key, [], "ja");
     if (layout === null) return;
     const byPath = new Map(layout.boxes.map((box) => [box.path.join(" "), box]));
-    expect(byPath.get("")!.row).toBe(0);
+    // The anchor box is omitted; the best line still runs along row 0.
     expect(byPath.get("7g7f")!.row).toBe(0);
     expect(byPath.get("7g7f 3c3d")!.row).toBe(0);
     expect(byPath.get("7g7f 3c3d 2g2f")!.row).toBe(0);
@@ -70,7 +71,7 @@ describe("layoutBookTree", () => {
     // The second order's subtree stacks below the main line.
     expect(byPath.get("2g2f")!.row).toBe(1);
     expect(layout.rows).toBe(2);
-    expect(layout.columns).toBe(5);
+    expect(layout.columns).toBe(4);
   });
 
   it("re-anchors at a mid-book position", () => {
@@ -81,8 +82,10 @@ describe("layoutBookTree", () => {
     const layout = layoutBookTree(tree, after.key, ["7g7f"], "ja");
     expect(layout).not.toBeNull();
     if (layout === null) return;
-    expect(layout.boxes.length).toBe(4);
-    expect(layout.boxes[0]!.label).toBe("☗7六歩");
-    expect(layout.columns).toBe(4);
+    // The anchor (☗7六歩) is omitted; its single reply and the subtree
+    // remain: three boxes across three columns.
+    expect(layout.boxes.length).toBe(3);
+    expect(layout.boxes[0]!.label).toBe("☖3四歩");
+    expect(layout.columns).toBe(3);
   });
 });
